@@ -237,30 +237,47 @@ box-shadow:0 6px 18px color-mix(in srgb,var(--acc) 45%,transparent),inset 0 1px 
 .tutbtn:disabled{opacity:.35;cursor:default}
 @media(max-width:700px){.tutcard{padding:20px 18px 16px}.tutbody{min-height:150px}.tutbtn{padding:0 14px}}
 
-/* sticky header: tinted glass that blends into the panel, no white slab.
-   Title bar and weekday row share one continuous vertical gradient
-   (theme-tinted card colour, ~68% -> ~40%) with strong backdrop blur, so
-   scrolled cells stay hidden behind the text but the block reads as part
-   of the panel glass. No borders, no divider line; the weekday row's
-   lower edge fades out (scroll-edge effect) instead of ending in a slab. */
+/* sticky header, minimal: at rest there is NO band — title and weekday row
+   sit directly on the panel glass (transparent, no border/shadow/mask).
+   Only once scrolled and stuck (.stuck toggled by IntersectionObserver on a
+   sentinel) do they gain a glass background + soft shadow. */
 @media(min-width:1101px){
-  .calwrap{border-color:color-mix(in srgb,var(--ink) 8%,transparent);box-shadow:none}
-  .ymwrap{border-radius:18px 18px 0 0;
-    background:linear-gradient(180deg,
-      color-mix(in srgb,var(--acc) 11%,color-mix(in srgb,var(--card) 68%,transparent)),
-      color-mix(in srgb,var(--acc) 9%,color-mix(in srgb,var(--card) 60%,transparent)));
-    backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
-    box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 35%,transparent)}
-  .calwrap .week{padding:7px 6px 16px;border-radius:0;box-shadow:none;
-    color:color-mix(in srgb,var(--ink) 68%,var(--mute));font-weight:600;
-    background:linear-gradient(180deg,
-      color-mix(in srgb,var(--acc) 9%,color-mix(in srgb,var(--card) 60%,transparent)),
-      color-mix(in srgb,var(--acc) 6%,color-mix(in srgb,var(--card) 46%,transparent)) 68%,
-      color-mix(in srgb,var(--card) 22%,transparent));
-    backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
-    -webkit-mask-image:linear-gradient(180deg,#000 74%,transparent);
-    mask-image:linear-gradient(180deg,#000 74%,transparent)}
+  .ymwrap{background:transparent;box-shadow:none;border-radius:0;
+    transition:background .25s ease,box-shadow .25s ease}
+  .calwrap .week{background:transparent;box-shadow:none;border-radius:0;
+    color:var(--mute);font-weight:600;font-size:13px;padding:8px 6px 8px;
+    -webkit-mask-image:none;mask-image:none;
+    transition:background .25s ease,box-shadow .25s ease}
+  .mainpanel.stuck .ymwrap{border-radius:18px 18px 0 0;
+    background:color-mix(in srgb,var(--card) 72%,transparent);
+    backdrop-filter:blur(24px) saturate(170%);-webkit-backdrop-filter:blur(24px) saturate(170%);
+    box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 40%,transparent)}
+  .mainpanel.stuck .calwrap .week{border-radius:0 0 18px 18px;
+    background:color-mix(in srgb,var(--card) 72%,transparent);
+    backdrop-filter:blur(24px) saturate(170%);-webkit-backdrop-filter:blur(24px) saturate(170%);
+    box-shadow:0 14px 28px -12px rgba(20,50,45,.28)}
+  .headsentry{height:1px;margin-bottom:-1px;pointer-events:none}
 }
+
+/* sidebar rhythm: one gap (8px), one control height (38px), clear sections */
+#app>.panel:first-child .row{gap:8px;margin-bottom:8px}
+#app>.panel:first-child .btnrow{margin-bottom:0}
+#app>.panel:first-child h2{margin:18px 0 8px;font-size:14px}
+#app>.panel:first-child button:not(.tag):not(.x):not(.swatch),
+#app>.panel:first-child input:not(.swatch),
+#app>.panel:first-child select{height:38px;min-height:38px;padding-top:0;padding-bottom:0}
+#app>.panel:first-child .wide{margin-bottom:8px}
+#app>.panel:first-child #kind,#app>.panel:first-child #week{margin-bottom:8px}
+#app>.panel:first-child #staff{gap:8px;margin-bottom:8px}
+#app>.panel:first-child #staff h3{margin:6px 0 0}
+#app>.panel:first-child #staff h3:first-child{margin-top:0}
+#app>.panel:first-child .person .tag{min-height:34px}
+#app>.panel:first-child details{margin:4px 0}
+#app>.panel:first-child summary{padding:7px 0;cursor:pointer}
+#app>.panel:first-child details .wide:last-child{margin-bottom:4px}
+#app>.panel:first-child .hint{margin:4px 0 8px}
+#app>.panel:first-child .hint:empty{display:none}
+#app>.panel:first-child .swatches{gap:8px;margin-bottom:2px}
 </style>
 <script type="importmap">
 {"imports":{
@@ -413,6 +430,14 @@ function App(){
   const [ymOpen,setYmOpen]=useState(false);
   const [pickYear,setPickYear]=useState(now.getFullYear());
   const ymRef=useRef(null);
+  const sentryRef=useRef(null);
+  const [stuck,setStuck]=useState(false);
+  useEffect(()=>{
+    const el=sentryRef.current;if(!el||typeof IntersectionObserver==='undefined')return;
+    const io=new IntersectionObserver(([e])=>setStuck(!e.isIntersecting),
+      {rootMargin:'-13px 0px 0px 0px',threshold:0});
+    io.observe(el);return ()=>io.disconnect();
+  },[]);
   const [theme,setTheme]=useState(()=>{const t=read(THEME_KEY);if(!t)return THEMES[0];
     const preset=THEMES.find(x=>x.id===t.id);if(preset)return preset;
     return t.id==='custom'&&t.accLight?customTheme(t.accLight):t});
@@ -902,7 +927,8 @@ function App(){
       </div>
       <${Button} type="button" className="wide" style=${{marginTop:14}} onClick=${openTut}>使用教程</${Button}>
     </${Glass}>`}
-    <${Glass} variant="regular" className="panel mainpanel" style=${{borderRadius:22}} ref=${mainRef}>
+    <${Glass} variant="regular" className=${'panel mainpanel'+(stuck?' stuck':'')} style=${{borderRadius:22}} ref=${mainRef}>
+      <div className="headsentry" ref=${sentryRef} aria-hidden="true"></div>
       <div className=${'ymwrap'+(READONLY?' ro':'')} ref=${ymRef}>
         <h1><button type="button" className="titlebtn" aria-haspopup="dialog" aria-expanded=${ymOpen}
           title="选择年月" onClick=${()=>{setPickYear(year);setYmOpen(o=>!o)}}>${year}年${month}月<span className="caret">▾</span></button></h1>
