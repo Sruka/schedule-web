@@ -46,8 +46,12 @@ button{cursor:pointer}
 @media(max-width:700px){body{grid-template-columns:minmax(0,1fr);padding:8px}main{padding:6px}#staff{grid-template-columns:1fr 1fr}.day{min-height:200px;padding:2px}.day .tag{font-size:11px;padding:1px 0 1px 3px}h1{font-size:22px}}
 .day.rest{background:rgba(120,130,128,.18)}
 .day.rest .num{color:var(--mute)}
+.hol{color:#c0392b;font-size:11px;font-weight:700}
+.tag.streak{box-shadow:inset 0 0 0 2px #c0392b}
 .restbtn{border:1px solid var(--line);background:none;border-radius:4px;padding:0 5px;font-size:11px;color:var(--mute);cursor:pointer}
-.day.rest .restbtn{background:var(--mute);color:#fff;border-color:var(--mute)}
+.day.rest .hol{color:#c0392b;font-size:11px;font-weight:700}
+.tag.streak{box-shadow:inset 0 0 0 2px #c0392b}
+.restbtn{background:var(--mute);color:#fff;border-color:var(--mute)}
 .day.low .num span+span{color:#c0392b;font-weight:700}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .day.low .num span+span{color:#ff8a7e}}
 :root[data-theme=dark] .day.low .num span+span{color:#ff8a7e}
@@ -66,7 +70,7 @@ summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
   <select id="kind" aria-label="新员工类型"><option value="">全职</option><option value="1">兼职</option></select>
   <div class="row"><input id="name" placeholder="输入姓名" maxlength="12" aria-label="新员工姓名"><button id="add">添加</button></div>
   <p class="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。</p>
-  <div class="row"><button id="export">导出 Excel</button><button id="clear">清空本月</button></div>
+  <div class="row"><button id="export">导出 Excel</button><button id="exportimg">导出图片</button><button id="clear">清空本月</button></div>
   <h2>复制排班</h2>
   <select id="week" aria-label="选择周"></select>
   <button id="prev" class="wide">把上一周复制到这周</button>
@@ -89,7 +93,43 @@ summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
   <div class="week"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
   <div id="grid"></div>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js">
+$('exportimg').onclick=()=>{
+  const y=+$('year').value,m=+$('month').value,pre=prefix();
+  const byId=new Map(data.staff.map(p=>[p.id,p]));
+  const lead=(new Date(y,m-1,1).getDay()+6)%7,len=new Date(y,m,0).getDate();
+  const rows=Math.ceil((lead+len)/7),cw=150,ch=110,head=90,weekH=34;
+  const cv=document.createElement('canvas');cv.width=cw*7;cv.height=head+weekH+rows*ch;
+  const g=cv.getContext('2d');
+  g.fillStyle='#ffffff';g.fillRect(0,0,cv.width,cv.height);
+  g.fillStyle='#17302d';g.font='bold 40px sans-serif';g.textAlign='center';
+  g.fillText(y+'年'+m+'月排班表',cv.width/2,55);
+  g.font='20px sans-serif';g.fillStyle='#667b77';
+  '一二三四五六日'.split('').forEach((w,i)=>g.fillText(w,cw*i+cw/2,head+24));
+  g.textAlign='left';
+  for(let i=0;i<rows*7;i++){
+    const d=i-lead+1,x=(i%7)*cw,yy=head+weekH+Math.floor(i/7)*ch;
+    g.strokeStyle='#c9d5d2';g.strokeRect(x,yy,cw,ch);
+    if(d<1||d>len)continue;
+    const date=pre+pad(d),isRest=!!(data.rest&&data.rest[date]);
+    if(isRest){g.fillStyle='rgba(120,130,128,.18)';g.fillRect(x,yy,cw,ch)}
+    g.fillStyle='#17302d';g.font='bold 20px sans-serif';g.fillText(d,x+8,yy+26);
+    const hol=holidayOf(date);
+    if(hol){g.fillStyle='#c0392b';g.font='16px sans-serif';g.fillText(hol,x+44,yy+26)}
+    if(isRest){g.fillStyle='#667b77';g.font='bold 18px sans-serif';g.textAlign='right';g.fillText('休',x+cw-8,yy+26);g.textAlign='left'}
+    const names=(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean);
+    g.font='17px sans-serif';
+    names.slice(0,3).forEach((p,j)=>{
+      g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
+      g.beginPath();g.roundRect(x+6,yy+36+j*24,cw-12,21,5);g.fill();
+      g.fillStyle='#14201f';g.fillText(p.name,x+12,yy+52+j*24);
+    });
+    if(names.length>3){g.fillStyle='#667b77';g.font='15px sans-serif';g.fillText('等'+names.length+'人',x+8,yy+36+3*24+16)}
+  }
+  const a=document.createElement('a');
+  a.download='排班表-'+pre.slice(0,-1)+'.png';a.href=cv.toDataURL('image/png');a.click();
+};
+</script>
 <script>
 const $=id=>document.getElementById(id);
 const KEY='paiban-v1';
@@ -126,6 +166,13 @@ function assign(date,id){
   const a=data.plan[date]||(data.plan[date]=[]);if(!a.includes(id))a.push(id);return true;
 }
 function unassign(date,id){data.plan[date]=(data.plan[date]||[]).filter(i=>i!==id)}
+
+const HOLIDAYS={'01-01':'元旦','05-01':'劳动节','10-01':'国庆节',
+'2026-02-16':'除夕','2026-02-17':'春节','2026-04-05':'清明','2026-06-19':'端午','2026-09-25':'中秋',
+'2027-02-05':'除夕','2027-02-06':'春节','2027-04-05':'清明','2027-06-09':'端午','2027-09-15':'中秋',
+'2028-01-25':'除夕','2028-01-26':'春节','2028-04-04':'清明','2028-05-28':'端午','2028-10-03':'中秋'};
+const holidayOf=date=>HOLIDAYS[date]||HOLIDAYS[date.slice(5)]||'';
+function streakEnd(date,id){let n=0,d=new Date(date+'T00:00');while((data.plan[key(d)]||[]).includes(id)){n++;d.setDate(d.getDate()-1)}return n}
 function render(){
   const y=+$('year').value,m=+$('month').value,pre=prefix();
   $('title').textContent=y+'年'+m+'月';
@@ -166,10 +213,13 @@ function render(){
       if(isRest)c.classList.add('rest');
       const rb=el('button','restbtn',isRest?'休':'标休');rb.type='button';rb.title=isRest?'取消休息日':'标为休息日';
       rb.onclick=e=>{e.stopPropagation();data.rest=data.rest||{};if(data.rest[date])delete data.rest[date];else data.rest[date]=true;save();render()};
-      num.append(el('span','',d),el('span','',count?count+'人':''),rb);c.append(num);
+      const hol=holidayOf(date);
+      num.append(el('span','',d),el('span','hol',hol),el('span','',count?count+'人':''),rb);c.append(num);
       for(const id of data.plan[date]||[]){
         const p=byId.get(id);if(!p)continue;
         const t=tagFor(p,date);
+        const st=streakEnd(date,id);
+        if(st>6){t.classList.add('streak');t.title=p.name+'已连上'+st+'天'}
         t.append(xBtn('移除'+p.name,()=>{unassign(date,id);save();render()}));
         c.append(t);
       }
