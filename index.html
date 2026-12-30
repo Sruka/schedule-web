@@ -344,6 +344,16 @@ padding:8px;border-radius:10px;cursor:pointer;min-height:0}
 overflow-wrap:anywhere;padding:0 2px 2px}
 .dutyline b{color:var(--ink);font-weight:600}
 .weekmark{margin-left:4px;font-size:10px;font-weight:700;color:var(--acc);vertical-align:1px}
+/* loading placeholder */
+.bootload{padding:64px 16px;text-align:center;color:var(--mute);font-size:15px}
+/* problem summary */
+.problems{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 10px 10px}
+.problems .plabel{font-size:12.5px;font-weight:700;color:#c0392b}
+.panel button.pchip{min-height:26px;font-size:12px;padding:2px 10px;border-radius:999px;cursor:pointer;color:#c0392b;
+border:1px solid color-mix(in srgb,#c0392b 45%,transparent);background:color-mix(in srgb,#c0392b 8%,transparent)}
+.panel button.pchip:hover{background:color-mix(in srgb,#c0392b 16%,transparent)}
+.day.flash{box-shadow:inset 0 0 0 3px #c0392b}
+.streakmark{flex:none;font-size:10px;font-weight:700;color:#c0392b}
 </style>
 <script type="importmap">
 {"imports":{
@@ -369,7 +379,11 @@ if(t.gradDark)r.setProperty('--grad-dark',t.gradDark);
 </head>
 <body>
 <div id="backdrop" data-glisse-backdrop></div>
-<div id="root"></div>
+<div id="root"><div class="bootload" id="bootload">加载中…</div></div>
+<script>
+setTimeout(function(){var b=document.getElementById('bootload');
+if(b)b.textContent='加载较慢，请检查网络后刷新页面再试。'},8000);
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script type="module">
 import React, {useState,useRef,useEffect,useCallback} from 'react';
@@ -1480,8 +1494,17 @@ function App(){
   };
   const clearMonth=()=>{
     if(!armed){setArmed(true);setCopyArmed(null);return}
-    for(const d in data.plan)if(d.startsWith(prefix()))delete data.plan[d];
-    if(data.duty)for(const d in data.duty)if(d.startsWith(prefix()))delete data.duty[d];
+    backupRef.current={};backupDutyRef.current={};
+    data.duty=data.duty||{};
+    const daysInMonth=new Date(year,month,0).getDate();
+    for(let d=1;d<=daysInMonth;d++){
+      const date=pre0(d);
+      backupRef.current[date]=[...(data.plan[date]||[])];
+      backupDutyRef.current[date]=data.duty[date]?{...data.duty[date]}:null;
+      delete data.plan[date];delete data.duty[date];
+    }
+    setUndoLabel('撤销清空');setUndoVisible(true);
+    setCopymsg('已清空本月排班（职务设置一并清除），可撤销。');
     disarm();save();bump();
   };
 
@@ -1837,11 +1860,32 @@ function App(){
           onPointerDown=${restView?undefined:startDrag(p,date)}
           onContextMenu=${restView?undefined:openColorPop(p)}>
           <span>${p.name}${!isRest&&!restingIds&&dutyMap.get(date)&&dutyMap.get(date).weeklyId===id?html`<span className="weekmark" title="值周">值</span>`:''}</span>
+          ${st>6&&html`<span className="streakmark">连上${st}天</span>`}
           ${!READONLY&&!restView&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
         </div>`;
       })}
     </div>`);
   }
+
+  // 排班问题汇总：本月缺总监考/主考官、连上超6天
+  const problems=[];
+  if(!restView)for(let d=1;d<=len;d++){
+    const date=pre+pad(d);
+    if(data.rest&&data.rest[date])continue;
+    const ids=(data.plan[date]||[]).filter(id=>byId.has(id));
+    if(!ids.length)continue;
+    const du=dutyMap.get(date);
+    if(!du||du.chiefId==null)problems.push({date,label:d+'日 缺总监考'});
+    if(!du||du.mainId==null)problems.push({date,label:d+'日 缺主考官'});
+    for(const id of ids){const st=streakEnd(date,id);
+      if(st>6)problems.push({date,label:d+'日 '+byId.get(id).name+'连上'+st+'天'})}
+  }
+  const gotoDay=date=>{
+    const el=document.querySelector('[data-date="'+date+'"]');
+    if(!el)return;
+    el.scrollIntoView({behavior:'smooth',block:'center'});
+    el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1800);
+  };
 
   return html`<div id="app" className=${READONLY?'readonly':''}>
     ${!READONLY&&html`<${Glass} variant="regular" className="panel" style=${{borderRadius:22}}>
@@ -1865,11 +1909,14 @@ function App(){
           onKeyDown=${e=>{if(e.key==='Enter'&&!e.isComposing)add()}} />
         <${Button} type="button" onClick=${add}>添加</${Button}>
       </div>
-      <div className="row btnrow">
-        <${Button} type="button" onClick=${exportExcel}>导出 Excel</${Button}>
-        <${Button} type="button" onClick=${exportImg}>导出图片</${Button}>
-        <${Button} type="button" className="danger" destructive=${armed} style=${armed?{flex:'1 1 100%',order:-1}:undefined} onClick=${clearMonth}>${armed?'再点一次确认清空':'清空本月'}</${Button}>
-      </div>
+      <details>
+        <summary>导出</summary>
+        <div className="row">
+          <${Button} type="button" style=${{flex:1}} onClick=${exportExcel}>导出 Excel</${Button}>
+          <${Button} type="button" style=${{flex:1}} onClick=${exportImg}>导出图片</${Button}>
+        </div>
+      </details>
+      <${Button} type="button" className="wide danger" destructive=${armed} onClick=${clearMonth}>${armed?'再点一次确认清空':'清空本月'}</${Button}>
       <h2>复制排班</h2>
       <select id="week" aria-label="选择周" value=${weekValue} onChange=${e=>{setWeekSel(e.target.value);disarm()}}>
         ${weekOpts.map(o=>html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
@@ -1911,7 +1958,8 @@ function App(){
         onFocus=${e=>e.target.select()} />`}
       <p className="hint" role="status">${shareMsg}</p>
       </details>
-      <h2>主题色</h2>
+      <details>
+        <summary>主题色</summary>
       <div className="swatches">
         ${THEMES.map(t=>html`<button type="button" key=${t.id} aria-label=${'主题色'+t.name} title=${t.name}
           className=${'swatch'+(theme.id===t.id?' on':'')} style=${{background:t.sw}}
@@ -1921,6 +1969,7 @@ function App(){
           value=${theme.id==='custom'?theme.accLight:'#0f766e'}
           onInput=${e=>pickTheme(customTheme(e.target.value))} />
       </div>
+      </details>
       <${Button} type="button" className="wide" style=${{marginTop:14}} onClick=${openTut}>使用教程</${Button}>
     </${Glass}>`}
     <${Glass} variant="regular" className=${'panel mainpanel'+(stuck?' stuck':'')+(restView?' restview':'')} style=${{borderRadius:22}} ref=${mainRef}>
@@ -1950,6 +1999,11 @@ function App(){
           <button type="button" className="ymtoday" onClick=${()=>{setYear(now.getFullYear());setMonth(now.getMonth()+1);disarm();setYmOpen(false)}}>回到本月</button>
         </div>`}
       </div>
+      ${problems.length>0&&(!READONLY||roState==='ok')&&html`<div className="problems">
+        <span className="plabel">排班问题</span>
+        ${problems.map((pr,i)=>html`<button type="button" key=${i} className="pchip"
+          title="点击定位到这一天" onClick=${()=>gotoDay(pr.date)}>${pr.label}</button>`)}
+      </div>`}
       ${READONLY&&roState==='loading'&&html`<div className="roerr">正在加载排班…</div>`}
       ${READONLY&&roState==='error'&&html`<div className="roerr">链接无效或已过期，请向排班负责人索取新的只读链接。</div>`}
       ${(!READONLY||roState==='ok')&&html`<div className="calwrap">
