@@ -46,6 +46,7 @@ transition:transform .15s,box-shadow .15s,filter .15s}
 .tag.part{border:1.5px dashed #14201f}
 #kind{display:block;margin-bottom:6px}
 .n{color:var(--mute);font-size:11.5px;white-space:nowrap}
+.person{flex-wrap:wrap}.gap-hint{flex-basis:100%;font-size:11px;line-height:1.3;color:#b45309;padding-left:10px;margin-top:-1px;white-space:nowrap}
 .x{border:0;background:none;color:var(--mute);padding:2px 3px;box-shadow:none;backdrop-filter:none}
 .hint{color:var(--mute);font-size:12px;margin:10px 0}
 .week,#grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:770px}
@@ -806,6 +807,14 @@ function App(){
 
   const staffRow=p=>{
     const n=Object.entries(data.plan).filter(([d,a])=>d.startsWith(pre)&&a.includes(p.id)).length;
+    let gap=0;
+    if(p.part){
+      const daysInMonth=new Date(year,month,0).getDate();let run=0;
+      for(let d=1;d<=daysInMonth;d++){
+        if((data.plan[pre+pad(d)]||[]).includes(p.id))run=0;
+        else{gap=Math.max(gap,++run)}
+      }
+    }
     const has=Object.values(data.plan).some(a=>a.includes(p.id));
     const sure=sureId===p.id;
     return html`<div className="person" key=${p.id} data-staff-id=${p.id} data-part=${String(!!p.part)}>
@@ -823,6 +832,7 @@ function App(){
         if(sel===p.id)setSel(null);
         save();bump();
       })}
+      ${gap>=7&&html`<span className="gap-hint">连续${gap}天未排</span>`}
     </div>`;
   };
 
