@@ -100,6 +100,8 @@ button:hover{background:color-mix(in srgb,var(--card) 65%,transparent)}
 #grid{border-color:color-mix(in srgb,#fff 35%,transparent);border-radius:16px;overflow:hidden}
 .restbtn{background:color-mix(in srgb,var(--card) 45%,transparent);border-radius:8px}
 .day.rest .restbtn{background:rgba(90,105,100,.55);color:#fff}
+.day.other{opacity:.45}
+.day.other:hover{opacity:.75}
 </style>
 </head>
 <body>
@@ -246,8 +248,9 @@ function render(){
   const today=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
   for(let i=0;i<Math.ceil((lead+len)/7)*7;i++){
     const d=i-lead+1,c=el('div','day'+(i%7>4?' we':''));
-    if(d>0&&d<=len){
-      const date=pre+pad(d);c.dataset.date=date;
+    {
+      const dt=new Date(y,m-1,d),date=key(dt);c.dataset.date=date;
+      if(d<1||d>len)c.classList.add('other');
       if(date===today)c.classList.add('today');
       const num=el('div','num'),count=(data.plan[date]||[]).filter(id=>byId.has(id)).length;
       const isRest=!!(data.rest&&data.rest[date]);
@@ -255,7 +258,7 @@ function render(){
       const rb=el('button','restbtn',isRest?'休':'标休');rb.type='button';rb.title=isRest?'取消休息日':'标为休息日';
       rb.onclick=e=>{e.stopPropagation();data.rest=data.rest||{};if(data.rest[date])delete data.rest[date];else data.rest[date]=true;save();render()};
       const hol=holidayOf(date);
-      num.append(el('span','',d),el('span','hol',hol),el('span','',count?count+'人':''),rb);c.append(num);
+      num.append(el('span','',dt.getDate()),el('span','hol',hol),el('span','',count?count+'人':''),rb);c.append(num);
       for(const id of data.plan[date]||[]){
         const p=byId.get(id);if(!p)continue;
         const t=tagFor(p,date);
