@@ -17,7 +17,7 @@ background:var(--grad-light);background-attachment:fixed;min-height:100vh}
 #backdrop{position:fixed;inset:0;z-index:-1;background:var(--grad-light);transition:background .4s}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) #backdrop{background:var(--grad-dark)}}
 :root[data-theme=dark] #backdrop{background:var(--grad-dark)}
-#app{display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start}
+#app{display:grid;grid-template-columns:308px minmax(0,1fr);gap:12px;align-items:start}
 .panel{padding:12px;border-radius:22px;position:relative}
 .panel::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 42%)}
 .mainpanel{overflow-x:auto;min-width:0}
@@ -32,21 +32,21 @@ transition:border-color .15s,background .15s,box-shadow .15s,transform .1s}
 select:hover,input:hover{border-color:var(--acc)}
 button{cursor:pointer;font:inherit}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-#staff{display:grid;gap:6px;margin-bottom:8px}
-.person{display:flex;align-items:center;gap:6px;animation:fadeUp .3s ease both}
+#staff{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+.person{display:flex;align-items:center;gap:4px;min-width:0;animation:fadeUp .3s ease both}
 .tag{background:hsla(var(--h),70%,80%,.55);backdrop-filter:blur(10px) saturate(170%);-webkit-backdrop-filter:blur(10px) saturate(170%);
 border:1px solid rgba(255,255,255,.55);color:#14201f;border-radius:999px;padding:5px 12px;font-weight:600;cursor:grab;
 touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;position:relative;
 box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -1px 1px rgba(255,255,255,.2),0 3px 10px rgba(20,50,45,.14);
 transition:transform .15s,box-shadow .15s,filter .15s}
 .tag:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(20,50,45,.18);filter:brightness(1.04)}
-.person .tag{flex:1;text-align:left}
+.person .tag{flex:1;min-width:0;text-align:left;padding:5px 9px}
 .tag.sel{box-shadow:0 0 0 3px var(--acc),0 3px 8px rgba(20,50,45,.2)}
 #staff h3{font-size:13px;color:var(--mute);margin-top:6px;grid-column:1/-1}
 .tag.part{border:1.5px dashed #14201f}
 #kind{display:block;margin-bottom:6px}
-.n{color:var(--mute);font-size:12px;white-space:nowrap}
-.x{border:0;background:none;color:var(--mute);padding:2px 6px;box-shadow:none;backdrop-filter:none}
+.n{color:var(--mute);font-size:11.5px;white-space:nowrap}
+.x{border:0;background:none;color:var(--mute);padding:2px 3px;box-shadow:none;backdrop-filter:none}
 .hint{color:var(--mute);font-size:12px;margin:10px 0}
 .week,#grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:770px}
 .week{text-align:center;color:var(--mute);padding-bottom:6px}
@@ -169,14 +169,18 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 @media(min-width:1101px){
   .mainpanel{overflow:visible}
   .calwrap{overflow:visible}
-  .calwrap .week{position:sticky;top:12px;z-index:5;border-radius:16px 16px 0 0;
-    background:color-mix(in srgb,var(--card) 78%,transparent);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%)}
-  .ymwrap{position:sticky;top:12px;z-index:6}
+  /* title + weekday header stick as one opaque block: title bar 46px tall at top:12, week directly below at top:58 */
+  .ymwrap{display:block;position:sticky;top:12px;z-index:7;height:46px;margin-bottom:0;padding:2px 0 10px;
+    border-radius:16px 16px 0 0;
+    background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%)}
+  .calwrap .week{position:sticky;top:58px;z-index:6;border-radius:0;
+    background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);
+    box-shadow:0 1px 0 color-mix(in srgb,var(--ink) 10%,transparent)}
 }
 .panel button.copybtn.armed{border-color:var(--acc)!important;color:var(--acc)!important}
 /* staff reorder drop indicator */
-.person.drop-before{box-shadow:0 -2.5px 0 var(--acc);border-radius:4px}
-.person.drop-after{box-shadow:0 2.5px 0 var(--acc);border-radius:4px}
+.person.drop-before{box-shadow:-3px 0 0 var(--acc);border-radius:4px}
+.person.drop-after{box-shadow:3px 0 0 var(--acc);border-radius:4px}
 .person.drag-src{filter:opacity(.45)}
 /* title top margin equals left margin (panel padding) */
 .panel button.titlebtn{padding-top:0}
@@ -680,7 +684,7 @@ function App(){
           onKeyDown=${e=>{if(e.key==='Enter'&&!e.isComposing)add()}} />
         <${Button} type="button" onClick=${add}>添加</${Button}>
       </div>
-      <p className="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。左侧名单里上下拖动可调整员工顺序，日历和导出会自动按这个顺序排。</p>
+      <p className="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。左侧名单里拖动可调整员工顺序，日历和导出会自动按这个顺序排。</p>
       <div className="row btnrow">
         <${Button} type="button" onClick=${exportExcel}>导出 Excel</${Button}>
         <${Button} type="button" onClick=${exportImg}>导出图片</${Button}>
