@@ -380,6 +380,19 @@ border:1px solid color-mix(in srgb,#c0392b 45%,transparent);background:color-mix
 .ovtable .bad{color:#c0392b;font-weight:700}
 .ovtable .good{color:var(--acc);font-weight:700}
 .ovcard h3{position:relative;font-size:14px;margin:14px 0 6px}
+/* auto-schedule variant choice */
+.varcard{width:min(760px,100%)}
+.vartable{width:100%;border-collapse:collapse;font-size:13.5px;position:relative}
+.vartable th,.vartable td{padding:8px 9px;text-align:center;border-bottom:1px solid color-mix(in srgb,var(--ink) 10%,transparent);vertical-align:top}
+.vartable th{color:var(--mute);font-weight:600;font-size:12.5px}
+.vartable td:first-child,.vartable th:first-child{text-align:left;color:var(--mute);white-space:nowrap}
+.vartable .vname{color:var(--ink);font-weight:700;font-size:14.5px}
+.vartable .vdesc{color:var(--mute);font-weight:400;font-size:12px;line-height:1.45;margin-top:2px}
+.vartable td.rec{background:color-mix(in srgb,var(--acc) 9%,transparent)}
+.vartable .best{color:var(--acc);font-weight:700}
+.varbtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;position:relative;margin-top:14px}
+.varbtns .tutbtn{min-height:46px;font-size:14.5px}
+@media(max-width:640px){.varbtns{grid-template-columns:1fr}.vartable{font-size:12.5px}}
 </style>
 <script type="importmap">
 {"imports":{
@@ -824,7 +837,24 @@ const expectedMainPrefs=(data,year,month)=>expectedDutyPrefs(data,year,month).ma
 // day, but spread as evenly as possible — without this, rest clustered
 // on weekends and some days were left with only chief+main), then long
 // work streaks and badly-shaped rest blocks.
-function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=0,capMode='statutory'){
+// Weight presets for the three user-facing variants. Hard rules
+// (statutory exactness, coverage, 休考， part-time untouched, duty
+// blocks, IT weekends, cap charges) are identical; only the soft
+// trade-off between daily-headcount evenness and 上5休2 block shape
+// changes. A: evenness first. B: 上5休2 first. C: middle.
+const AUTO_VARIANTS={
+  A:{key:'A',name:'人数均衡优先',desc:'每天人数尽量一样多，休息不一定连成两天',
+     headVar:2600,repairVar:2600,shape:0.22,adj:0.08,noPair:150,
+     balanceDamage:Infinity,spreadKey:2e5,noPairKey:2e3,quotaAdj:0,adjScore:4,temp:900},
+  B:{key:'B',name:'上五休二优先',desc:'尽量上5天休2天循环，每天人数会有起伏',
+     headVar:50,repairVar:100,shape:1.7,adj:1.6,noPair:1600,
+     balanceDamage:60,spreadKey:8e2,noPairKey:6e4,quotaAdj:2,adjScore:70,temp:220},
+  C:{key:'C',name:'均衡折中',desc:'人数和上五休二各让一步',
+     headVar:850,repairVar:1000,shape:0.55,adj:0.4,noPair:600,
+     balanceDamage:1600,spreadKey:4e4,noPairKey:1.4e4,quotaAdj:1,adjScore:26,temp:480},
+};
+function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=0,capMode='statutory',variantKey='C'){
+  const W=AUTO_VARIANTS[variantKey]||AUTO_VARIANTS.C;
   const len=new Date(year,month,0).getDate();
   const dates=[],dows=[],storeRest=[],isWeekend=[],isHoliday=[];
   let statutoryRest=0;
@@ -973,7 +1003,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
       else need=Math.max(need,mr-restNeed);
     }
     if(!impossible&&need>0)
-      return autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce+need,capMode);
+      return autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce+need,capMode,variantKey);
   }
   // Target pattern for everyone: 上5休2 repeating as much as
   // possible. Block-shape cost strongly rewards work blocks of 5
@@ -1024,21 +1054,21 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
           shape*=0.35;
         if(shape>0&&hasStoreRest)shape*=0.4;
         if(restNeed>4)shape*=0.4; // rests plentiful: evenness matters more
-        cost+=shape;
+        cost+=shape*W.shape;
       }
       i=j;
     }
     // Rest on weekend/holiday still mildly preferred (non-IT).
     for(let d=0;d<len;d++)
       if(!row[d]&&(isWeekend[d]||isHoliday[d])&&!(isIT[f]&&isWeekend[d]))cost-=3;
-    if(!hasPair&&restNeed>0)cost+=800;
+    if(!hasPair&&restNeed>0)cost+=W.noPair;
     // Fairness if 6+ blocks are unavoidable: a second one for the
     // same person costs far more than the first, so they rotate.
     cost+=sixBlocks*sixBlocks*30000;
     // Rest adjacent to a 休考 day forms 上5休2 with it: reward.
     for(let d=0;d<len;d++)
       if(!row[d]&&!storeRest[d]
-        &&((d>0&&storeRest[d-1])||(d<len-1&&storeRest[d+1])))cost-=(restNeed<=4?2500:300);
+        &&((d>0&&storeRest[d-1])||(d<len-1&&storeRest[d+1])))cost-=(restNeed<=4?2500:300)*W.adj;
     return cost+weekendWork*weekendWork*0.6;
   };
   const headOf=(work,d)=>{let h=0;for(let f=0;f<F;f++)if(work[f][d])h++;return h};
@@ -1080,7 +1110,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
           const covAfter=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
           const ca=headOf(work,a),cb=headOf(work,b);
           const varDelta=((ca-meanHead)**2+(cb-meanHead)**2
-            -(ca-1-meanHead)**2-(cb+1-meanHead)**2)*500;
+            -(ca-1-meanHead)**2-(cb+1-meanHead)**2)*W.repairVar;
           const excessDelta=personExcess(work,f)-beforeExcess;
           const score=(covBefore-covAfter)*30000+varDelta+(personCost(work[f],f)-before)
             +excessDelta*60000; // hard cap beats evenness
@@ -1089,7 +1119,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
         }
       }
       if(!bestMove||bestMove.loss>0||bestMove.excessDelta>0)return work; // coverage + cap win over evenness
-      if(bestMove.damage>150&&mx-mn<=5)return work; // shape wins over mild unevenness
+      if(bestMove.damage>W.balanceDamage&&mx-mn<=5)return work; // shape wins over mild unevenness (variant-dependent)
       work[bestMove.f][bestMove.a]=true;
       work[bestMove.f][bestMove.b]=false;
     }
@@ -1116,7 +1146,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
           const covAfter=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
           const ca=headOf(work,a),cb=headOf(work,b);
           const varDelta=((ca-meanHead)**2+(cb-meanHead)**2
-            -(ca-1-meanHead)**2-(cb+1-meanHead)**2)*500;
+            -(ca-1-meanHead)**2-(cb+1-meanHead)**2)*W.repairVar;
           const score=(covBefore-covAfter)*30000+varDelta+(personCost(work[f],f)-before)
             +(personExcess(work,f)-baseExcessIT)*60000;
           work[f][a]=false;work[f][b]=true;
@@ -1178,7 +1208,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
             const covAfter=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
             const ca=headOf(work,a),cb=headOf(work,b);
             const varDelta=((ca-meanHead)**2+(cb-meanHead)**2
-              -(ca+1-meanHead)**2-(cb-1-meanHead)**2)*500;
+              -(ca+1-meanHead)**2-(cb-1-meanHead)**2)*W.repairVar;
             const excessDelta=personExcess(work,f)-beforeExcess;
             const score=(covBefore-covAfter)*30000+varDelta
               +(personCost(work[f],f)-before);
@@ -1209,7 +1239,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
       // Even daily headcount: strong variance penalty (a single swap
       // changes this by far less than the 30000 uncovered penalty, so
       // coverage still wins), plus a heavy charge for an empty day.
-      cost+=(head-meanHead)*(head-meanHead)*120;
+      cost+=(head-meanHead)*(head-meanHead)*W.headVar;
       if(!head)cost+=60000; // empty non-休考 day: worse than uncovered
       if(!(chiefOn&&mainOn&&!(chiefOn===1&&mainOn===1&&bothOn===1)))cost+=30000;
       chiefOnArr[d]=chiefOn;mainOnArr[d]=mainOn;
@@ -1315,7 +1345,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
     const quota=new Map(coverDays.map(d=>[d,base]));
     const adjRest=d=>(d>0&&storeRest[d-1])||(d<len-1&&storeRest[d+1]);
     const extraOrder=[...coverDays].sort((a,b)=>
-      ((adjRest(b)?2:isWeekend[b]||isHoliday[b]?1:0)-(adjRest(a)?2:isWeekend[a]||isHoliday[a]?1:0))||a-b);
+      ((adjRest(b)?W.quotaAdj:isWeekend[b]||isHoliday[b]?1:0)-(adjRest(a)?W.quotaAdj:isWeekend[a]||isHoliday[a]?1:0))||a-b);
     for(const d of extraOrder){if(extra<=0)break;quota.set(d,base+1);extra--}
     const remaining=Array(F).fill(restNeed);
     coverDays.forEach((d,idx)=>{
@@ -1351,7 +1381,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
         if(wr>=6)sc+=80;else if(wr===5)sc+=45;else if(wr===4)sc+=8;
         else if(wr>0&&wr<4)sc-=18;
         if(isWeekend[d]||isHoliday[d])sc+=2;
-        if((d>0&&storeRest[d-1])||(d<len-1&&storeRest[d+1]))sc+=55; // rest next to 休考 = 上5休2
+        if((d>0&&storeRest[d-1])||(d<len-1&&storeRest[d+1]))sc+=W.adjScore; // rest next to 休考 = 上5休2
         if(isIT[f]&&isWeekend[d])sc-=50; // only when cap forces it
         // avoid resting a scarce role holder if others can rest instead
         if(hasRole(full[f],'chief')&&chiefFull.filter(g=>work[g][d]).length<=1)sc-=15;
@@ -1389,7 +1419,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
     for(let restart=0;restart<(F>8?3:4);restart++){
       const work=restart<2?initialBalanced(restart):balanceRepair(itRepair(initialWork(restart*2)));
       let cost=evaluate(work);
-      const iters=F>8?16000:22000;
+      const iters=F>8?10000:16000;
       for(let i=0;i<iters;i++){
         const f=Math.floor(rand()*F);
         let rd=-1,wd=-1;
@@ -1404,7 +1434,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
           &&weekendRestCount(work,f)>=itWeekendRestCap[f])continue;
         work[f][rd]=true;work[f][wd]=false;
         const next=evaluate(work);
-        const temp=180*Math.pow(1.5/180,i/iters);
+        const temp=W.temp*Math.pow(1.5/W.temp,i/iters);
         if(next<=cost||rand()<Math.exp(-(next-cost)/temp))cost=next;
         else{work[f][rd]=false;work[f][wd]=true}
       }
@@ -1429,7 +1459,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
         if(!pair)noPair++;
       }
       const key=itExcess(work)*2e7+unmetN*1e7+streakExcess*5e5
-        +Math.max(0,spread-1)*3e3+noPair*3e4+cost;
+        +Math.max(0,spread-1)*W.spreadKey+noPair*W.noPairKey+cost;
       if(key<bestCost){bestCost=key;best=work.map(r=>[...r])}
     }
   }else{
@@ -1506,13 +1536,75 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
   // Cap still broken (coverage/duty conflicts the DP cannot see):
   // try one fewer work day, but never trade away coverage for it.
   if(capMode==='hard'&&result.streakExcess>0&&capReduce<8&&workTarget>0){
-    const retry=autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce+1,capMode);
+    const retry=autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce+1,capMode,variantKey);
     if(retry.unmet.length<=unmet.length
       &&retry.streakExcess<result.streakExcess)return retry;
   }
   return result;
 }
 
+// Concrete comparison metrics for one auto-schedule variant, shown
+// in the choice modal so the user picks with numbers, not labels.
+function variantMetrics(data,year,month,res){
+  const len=new Date(year,month,0).getDate();
+  const pre=year+'-'+String(month).padStart(2,'0')+'-';
+  const full=(data.staff||[]).filter(p=>!p.part&&!p.left);
+  const partIds=new Set((data.staff||[]).filter(p=>p.part).map(p=>p.id));
+  const heads=[];
+  for(let d=1;d<=len;d++){
+    const date=pre+String(d).padStart(2,'0');
+    if(data.rest&&data.rest[date])continue;
+    const partKept=((data.plan||{})[date]||[]).filter(id=>partIds.has(id)).length;
+    heads.push((res.assignments[date]||[]).length+partKept);
+  }
+  const mean=heads.length?heads.reduce((a,b)=>a+b,0)/heads.length:0;
+  const variance=heads.length?heads.reduce((a,h)=>a+(h-mean)**2,0)/heads.length:0;
+  let sixBlocks=0,sixPeople=0,pairPeople=0,workBlocks=0,fiveBlocks=0,
+      restBlocks=0,twoRestBlocks=0,workBlockDays=0,maxStreak=0;
+  const perPerson=full.map(p=>{
+    let run=0,work=0,six=0,pair=false;
+    const blocks=[];
+    for(let d=1;d<=len+1;d++){
+      const date=pre+String(d).padStart(2,'0');
+      const on=d<=len&&(res.assignments[date]||[]).includes(p.id);
+      if(on)work++;
+      if(d===1||on!==blocks[blocks.length-1].on)blocks.push({on,len:1});
+      else blocks[blocks.length-1].len++;
+    }
+    for(const b of blocks){
+      if(b.on){workBlocks++;workBlockDays+=b.len;
+        if(b.len===5)fiveBlocks++;
+        if(b.len>=6)six++;
+        if(b.len>maxStreak)maxStreak=b.len;
+      }else{restBlocks++;if(b.len===2)twoRestBlocks++;if(b.len>=2)pair=true}
+    }
+    sixBlocks+=six;if(six)sixPeople++;if(pair)pairPeople++;
+    return {name:p.name,days:work};
+  });
+  return {headMin:heads.length?Math.min(...heads):0,
+    headMax:heads.length?Math.max(...heads):0,
+    spread:heads.length?Math.max(...heads)-Math.min(...heads):0,
+    variance,mean,sixBlocks,sixPeople,pairPeople,fullCount:full.length,
+    fiveRatio:workBlocks?fiveBlocks/workBlocks:0,
+    twoRestRatio:restBlocks?twoRestBlocks/restBlocks:0,
+    avgWorkBlock:workBlocks?workBlockDays/workBlocks:0,
+    maxStreak,unmet:res.unmet.length,perPerson,
+    workTarget:res.workTarget,target:res.target};
+}
+// Recommendation: coverage and statutory first (hard, equal in
+// practice), then fewest 6-day blocks, then a balance of evenness
+// vs 连休/上5休2 shape. Ties prefer C (the middle variant).
+function recommendVariant(variants){
+  let best=null,bestScore=Infinity;
+  for(const v of variants){
+    const m=v.metrics;
+    const score=m.unmet*100+m.sixBlocks*6+Math.max(0,m.spread-1)*4
+      +(m.fullCount-m.pairPeople)*3+(1-m.fiveRatio)*8+m.variance*1.5
+      +(v.key==='C'?-0.5:0);
+    if(score<bestScore){bestScore=score;best=v.key}
+  }
+  return best;
+}
 const encode=t=>{let b='';new TextEncoder().encode(t).forEach(c=>b+=String.fromCharCode(c));return btoa(b)};
 const decode=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
 const THEME_KEY='paiban-theme';
@@ -1740,6 +1832,8 @@ function App(){
   const [automsg,setAutomsg]=useState('');
   const [restGate,setRestGate]=useState(false);
   const [autoReport,setAutoReport]=useState(null);
+  const [autoChoice,setAutoChoice]=useState(null);
+  const [autoBusy,setAutoBusy]=useState('');
   const [dayMenu,setDayMenu]=useState(null);
   const [restView,setRestView]=useState(false);
   const [overviewOpen,setOverviewOpen]=useState(false);
@@ -1771,6 +1865,12 @@ function App(){
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
   },[overviewOpen]);
+  useEffect(()=>{
+    if(!autoChoice)return;
+    const onKey=e=>{if(e.key==='Escape')setAutoChoice(null)};
+    document.addEventListener('keydown',onKey);
+    return ()=>document.removeEventListener('keydown',onKey);
+  },[autoChoice]);
   useEffect(()=>{
     if(!autoReport)return;
     const onKey=e=>{if(e.key==='Escape')setAutoReport(null)};
@@ -2249,9 +2349,23 @@ function App(){
     if(!hasRest){setRestGate(true);return}
     runAutoSchedule();
   };
-  const runAutoSchedule=()=>{
+  const runAutoSchedule=async()=>{
+    if(autoBusy)return;
     const prefs=expectedDutyPrefs(data,year,month);
-    const res=autoScheduleMonth(data.staff,year,month,data.rest||{},data.plan||{},prefs);
+    const variants=[];
+    for(const key of ['A','B','C']){
+      setAutoBusy('正在计算方案'+key+'（'+AUTO_VARIANTS[key].name+'）…');
+      await new Promise(r=>setTimeout(r,40)); // let 计算中 paint
+      const res=autoScheduleMonth(data.staff,year,month,data.rest||{},data.plan||{},prefs,0,'statutory',key);
+      variants.push({key,name:AUTO_VARIANTS[key].name,desc:AUTO_VARIANTS[key].desc,
+        res,metrics:variantMetrics(data,year,month,res)});
+    }
+    setAutoBusy('');
+    setAutoChoice({variants,recommended:recommendVariant(variants)});
+  };
+  const applyVariant=v=>{
+    setAutoChoice(null);
+    const res=v.res;
     backupRef.current={};backupDutyRef.current={};backupStaffRef.current=null;
     data.duty=data.duty||{};
     const daysInMonth=new Date(year,month,0).getDate();
@@ -2656,8 +2770,8 @@ function App(){
       ${undoVisible&&html`<${Button} type="button" className="wide" onClick=${undo}>${undoLabel}</${Button}>`}
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
-      <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} onClick=${autoSchedule}>${copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量上五休二（跨月接续上月末状态，值周与主考官轮换错开不相接）、连上不超过 5 天；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
+      <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} disabled=${!!autoBusy} onClick=${autoSchedule}>${autoBusy?autoBusy:copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量上五休二（跨月接续上月末状态，值周与主考官轮换错开不相接）、连上不超过 5 天；兼职排班不受影响、原样保留；兼职无角色。点一键排班会算出三种方案（人数均衡 / 上五休二 / 折中）对比数值，选一个应用。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
@@ -2828,6 +2942,47 @@ function App(){
         </div>
       </div>
     </div>`}
+    ${autoChoice&&!READONLY&&(()=>{const vs=autoChoice.variants,rec=autoChoice.recommended;
+      const pct=x=>Math.round(x*100)+'%';
+      const rows=[
+        ['每天人数（非休考日）',m=>m.headMin+'–'+m.headMax+' 人',m=>-m.spread],
+        ['人数方差（越小越均匀）',m=>m.variance.toFixed(2),m=>-m.variance],
+        ['连上6天段数',m=>m.sixBlocks+' 段（'+m.sixPeople+' 人）',m=>-m.sixBlocks],
+        ['最长连上',m=>m.maxStreak+' 天',m=>-m.maxStreak],
+        ['有连休两天',m=>m.pairPeople+' / '+m.fullCount+' 人',m=>m.pairPeople],
+        ['上班块正好5天占比',m=>pct(m.fiveRatio),m=>m.fiveRatio],
+        ['休息块正好2天占比',m=>pct(m.twoRestRatio),m=>m.twoRestRatio],
+        ['平均上班块长',m=>m.avgWorkBlock.toFixed(1)+' 天',null],
+        ['缺总监考/主考官',m=>m.unmet+' 天',m=>-m.unmet],
+        ['每人上班天数',m=>m.perPerson.map(x=>x.days).join('、')+' 天（法定'+m.target+'）',null],
+      ];
+      return html`<div className="tutoverlay" role="dialog" aria-modal="true" aria-label="选择排班方案"
+        onClick=${e=>{if(e.target===e.currentTarget)setAutoChoice(null)}}>
+        <div className="tutcard varcard">
+          <div className="tutstep">一键按规则排班</div>
+          <h2>选择排班方案</h2>
+          <p className="ovsum">三种方案硬规则相同（法定天数、休考日全员休息、兼职不变、职务轮换、IT周末上班）；区别在人数均匀和上五休二的取舍，缺覆盖天数见下表。绿色数字为该项最好。</p>
+          <div className="ovscroll"><table className="vartable">
+            <thead><tr><th></th>${vs.map(v=>html`<th key=${v.key} className=${v.key===rec?'rec':''}>
+              <div className="vname">方案${v.key} · ${v.name}${v.key===rec&&html`<span className="recbadge">推荐</span>`}</div>
+              <div className="vdesc">${v.desc}</div></th>`)}</tr></thead>
+            <tbody>${rows.map(([label,fmt,score])=>{
+              const best=score?Math.max(...vs.map(v=>score(v.metrics))):null;
+              return html`<tr key=${label}><td>${label}</td>
+                ${vs.map(v=>html`<td key=${v.key}
+                  className=${(v.key===rec?'rec ':'')+(score&&score(v.metrics)===best?'best':'')}>${fmt(v.metrics)}</td>`)}</tr>`})}
+            </tbody>
+          </table></div>
+          <div className="varbtns">
+            ${vs.map(v=>html`<button type="button" key=${v.key}
+              className=${'tutbtn'+(v.key===rec?' primary':'')} autoFocus=${v.key===rec}
+              onClick=${()=>applyVariant(v)}>选择方案${v.key}</button>`)}
+          </div>
+          <div className="tutbtns" style=${{marginTop:10}}>
+            <button type="button" className="tutbtn skip" onClick=${()=>setAutoChoice(null)}>取消（不改变现有排班）</button>
+          </div>
+        </div>
+      </div>`})()}
     ${autoReport&&!READONLY&&html`<div className="tutoverlay" role="dialog" aria-modal="true" aria-label="排班结果"
       onClick=${e=>{if(e.target===e.currentTarget)setAutoReport(null)}}>
       <div className="tutcard">
