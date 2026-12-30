@@ -565,8 +565,36 @@ function App(){
     const y=year,m=month,pre=prefix();
     const byId=new Map(data.staff.map(p=>[p.id,p]));
     const lead=(new Date(y,m-1,1).getDay()+6)%7,len=new Date(y,m,0).getDate();
-    const rows=Math.ceil((lead+len)/7),cw=150,ch=110,head=90,weekH=34;
-    const cv=document.createElement('canvas');cv.width=cw*7;cv.height=head+weekH+rows*ch;
+    const rows=Math.ceil((lead+len)/7),cw=160,head=90,weekH=34;
+    const tagFont=16,lineH=19,pillPadY=3,pillGap=4,cellHead=34,cellBottom=8;
+    // Measure with a scratch canvas so every name can wrap inside its cell
+    // and each week row grows tall enough to show all of them in full.
+    const mg=document.createElement('canvas').getContext('2d');
+    mg.font=tagFont+'px sans-serif';
+    const wrapName=name=>{
+      const maxW=cw-24,lines=[];let line='';
+      for(const ch of String(name)){
+        if(line&&mg.measureText(line+ch).width>maxW){lines.push(line);line=ch}
+        else line+=ch;
+      }
+      if(line||!lines.length)lines.push(line);
+      return lines;
+    };
+    const cells=[];
+    for(let i=0;i<rows*7;i++){
+      const d=i-lead+1;
+      if(d<1||d>len){cells.push(null);continue}
+      const date=pre+pad(d);
+      const people=sortedIds(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean)
+        .map(p=>({p,lines:wrapName(p.name)}));
+      const contentH=cellHead+cellBottom+people.reduce((sum,t)=>sum+t.lines.length*lineH+pillPadY*2+pillGap,0);
+      cells.push({d,date,people,height:Math.max(110,contentH)});
+    }
+    const rowHs=Array.from({length:rows},(_,r)=>
+      Math.max(110,...cells.slice(r*7,r*7+7).map(c=>c?c.height:110)));
+    const rowTops=[];let acc=head+weekH;
+    for(const h of rowHs){rowTops.push(acc);acc+=h}
+    const cv=document.createElement('canvas');cv.width=cw*7;cv.height=acc;
     const g=cv.getContext('2d');
     g.fillStyle='#ffffff';g.fillRect(0,0,cv.width,cv.height);
     g.fillStyle='#17302d';g.font='bold 40px sans-serif';g.textAlign='center';
@@ -575,23 +603,25 @@ function App(){
     '一二三四五六日'.split('').forEach((w,i)=>g.fillText(w,cw*i+cw/2,head+24));
     g.textAlign='left';
     for(let i=0;i<rows*7;i++){
-      const d=i-lead+1,x=(i%7)*cw,yy=head+weekH+Math.floor(i/7)*ch;
+      const cell=cells[i],x=(i%7)*cw,yy=rowTops[Math.floor(i/7)],ch=rowHs[Math.floor(i/7)];
       g.strokeStyle='#c9d5d2';g.strokeRect(x,yy,cw,ch);
-      if(d<1||d>len)continue;
-      const date=pre+pad(d),isRest=!!(data.rest&&data.rest[date]);
+      if(!cell)continue;
+      const {d,date,people}=cell,isRest=!!(data.rest&&data.rest[date]);
       if(isRest){g.fillStyle='rgba(120,130,128,.18)';g.fillRect(x,yy,cw,ch)}
       g.fillStyle='#17302d';g.font='bold 20px sans-serif';g.fillText(d,x+8,yy+26);
       const hol=holidayOf(date);
       if(hol){g.fillStyle='#c0392b';g.font='16px sans-serif';g.fillText(hol,x+44,yy+26)}
       if(isRest){g.fillStyle='#667b77';g.font='bold 18px sans-serif';g.textAlign='right';g.fillText('休',x+cw-8,yy+26);g.textAlign='left'}
-      const names=sortedIds(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean);
-      g.font='17px sans-serif';
-      names.slice(0,3).forEach((p,j)=>{
+      g.font=tagFont+'px sans-serif';
+      let ty=yy+cellHead;
+      for(const {p,lines} of people){
+        const pillH=lines.length*lineH+pillPadY*2;
         g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
-        g.beginPath();g.roundRect(x+6,yy+36+j*24,cw-12,21,5);g.fill();
-        g.fillStyle='#14201f';g.fillText(p.name,x+12,yy+52+j*24);
-      });
-      if(names.length>3){g.fillStyle='#667b77';g.font='15px sans-serif';g.fillText('等'+names.length+'人',x+8,yy+36+3*24+16)}
+        g.beginPath();g.roundRect(x+6,ty,cw-12,pillH,5);g.fill();
+        g.fillStyle='#14201f';
+        lines.forEach((line,j)=>g.fillText(line,x+12,ty+pillPadY+tagFont+j*lineH));
+        ty+=pillH+pillGap;
+      }
     }
     const a=document.createElement('a');
     a.download='排班表-'+pre.slice(0,-1)+'.png';a.href=cv.toDataURL('image/png');a.click();
