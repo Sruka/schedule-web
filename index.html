@@ -381,8 +381,8 @@ border:1px solid color-mix(in srgb,#c0392b 45%,transparent);background:color-mix
 .ovtable .good{color:var(--acc);font-weight:700}
 .ovcard h3{position:relative;font-size:14px;margin:14px 0 6px}
 /* auto-schedule variant choice */
-.varcard{width:min(760px,100%)}
-.vartable{width:100%;border-collapse:collapse;font-size:13.5px;position:relative}
+.varcard{width:min(1020px,100%)}
+.vartable{width:100%;min-width:880px;border-collapse:collapse;font-size:13.5px;position:relative}
 .vartable th,.vartable td{padding:8px 9px;text-align:center;border-bottom:1px solid color-mix(in srgb,var(--ink) 10%,transparent);vertical-align:top}
 .vartable th{color:var(--mute);font-weight:600;font-size:12.5px}
 .vartable td:first-child,.vartable th:first-child{text-align:left;color:var(--mute);white-space:nowrap}
@@ -390,9 +390,10 @@ border:1px solid color-mix(in srgb,#c0392b 45%,transparent);background:color-mix
 .vartable .vdesc{color:var(--mute);font-weight:400;font-size:12px;line-height:1.45;margin-top:2px}
 .vartable td.rec{background:color-mix(in srgb,var(--acc) 9%,transparent)}
 .vartable .best{color:var(--acc);font-weight:700}
-.varbtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;position:relative;margin-top:14px}
+.varbtns{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;position:relative;margin-top:14px}
 .varbtns .tutbtn{min-height:46px;font-size:14.5px}
-@media(max-width:640px){.varbtns{grid-template-columns:1fr}.vartable{font-size:12.5px}}
+@media(max-width:900px){.varbtns{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:640px){.varbtns{grid-template-columns:1fr 1fr}.vartable{font-size:12.5px}}
 </style>
 <script type="importmap">
 {"imports":{
@@ -837,21 +838,27 @@ const expectedMainPrefs=(data,year,month)=>expectedDutyPrefs(data,year,month).ma
 // day, but spread as evenly as possible — without this, rest clustered
 // on weekends and some days were left with only chief+main), then long
 // work streaks and badly-shaped rest blocks.
-// Weight presets for the three user-facing variants. Hard rules
+// Weight presets for the five user-facing variants. Hard rules
 // (statutory exactness, coverage, 休考， part-time untouched, duty
-// blocks, IT weekends, cap charges) are identical; only the soft
-// trade-off between daily-headcount evenness and 上5休2 block shape
-// changes. A: evenness first. B: 上5休2 first. C: middle.
+// blocks, IT weekends, cap charges) are identical; only soft
+// trade-offs change. A: headcount evenness first. B: 上5休2 first.
+// C: middle. D: weekend-work fairness among non-IT full-timers
+// (IT weekends are mandatory, so IT is exempt). E: duty-count
+// balance （总监考/主考官/值周 counts among qualified staff).
 const AUTO_VARIANTS={
   A:{key:'A',name:'人数均衡优先',desc:'每天人数尽量一样多，休息不一定连成两天',
      headVar:2600,repairVar:2600,shape:0.22,adj:0.08,noPair:150,
-     balanceDamage:Infinity,spreadKey:2e5,noPairKey:2e3,quotaAdj:0,adjScore:4,temp:900},
+     balanceDamage:Infinity,spreadKey:2e5,noPairKey:2e3,quotaAdj:0,adjScore:4,temp:900,weekendVar:5,dutyVar:3},
   B:{key:'B',name:'上五休二优先',desc:'尽量上5天休2天循环，每天人数会有起伏',
      headVar:50,repairVar:100,shape:1.7,adj:1.6,noPair:1600,
-     balanceDamage:60,spreadKey:8e2,noPairKey:6e4,quotaAdj:2,adjScore:70,temp:220},
+     balanceDamage:60,spreadKey:8e2,noPairKey:6e4,quotaAdj:2,adjScore:70,temp:220,weekendVar:5,dutyVar:3},
   C:{key:'C',name:'均衡折中',desc:'人数和上五休二各让一步',
      headVar:850,repairVar:1000,shape:0.55,adj:0.4,noPair:600,
-     balanceDamage:1600,spreadKey:4e4,noPairKey:1.4e4,quotaAdj:1,adjScore:26,temp:480},
+     balanceDamage:1600,spreadKey:4e4,noPairKey:1.4e4,quotaAdj:1,adjScore:26,temp:480,weekendVar:5,dutyVar:3},
+  D:{key:'D',name:'双休优先',desc:'每次休息都连休两天，不考虑连上多长，人数会有起伏',
+     headVar:60,repairVar:80,shape:1,adj:1.2,noPair:4000,
+     balanceDamage:40,spreadKey:5e2,noPairKey:8e4,quotaAdj:2,adjScore:60,temp:300,weekendVar:5,dutyVar:3,
+     workShape:0,restShape:6,capCharge:0,sixSquare:0,ignoreStreak:true},
 };
 function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=0,capMode='statutory',variantKey='C'){
   const W=AUTO_VARIANTS[variantKey]||AUTO_VARIANTS.C;
@@ -943,6 +950,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
   // such a run (the actual duty then shifts to a cover colleague
   // when defaults recompute) so a rest can break the run at 5.
   for(let f=0;f<F;f++){
+    if(W.ignoreStreak)break;
     const must=new Set(forced[f]);
     if(isIT[f]&&itWeekendRestCap[f]===0)
       for(const d of coverDays)if(isWeekend[d])must.add(d);
@@ -1037,8 +1045,8 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
           // at statutory days, workTarget is reduced instead (see
           // capReduce below) rather than breaking the cap.
           for(let x=Math.max(i,off);x<Math.min(j,off+len);x++)
-            if(x-i+1===6)cost+=20000;
-            else if(x-i+1>=7)cost+=40000+(x-i-6)*20000;
+            if(x-i+1===6)cost+=20000*(W.capCharge==null?1:W.capCharge);
+            else if(x-i+1>=7)cost+=(40000+(x-i-6)*20000)*(W.capCharge==null?1:W.capCharge);
           if(blockLen>=6)sixBlocks++;
         }else{
           shape=blockLen===2?-600:blockLen===1?1500:blockLen===3?90
@@ -1052,9 +1060,9 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
         if(shape>0&&truncated
           &&((workBlock&&blockLen<=4)||(!workBlock&&blockLen===1)))
           shape*=0.35;
-        if(shape>0&&hasStoreRest)shape*=0.4;
+        if(shape>0&&hasStoreRest)shape*=(W.ignoreStreak?1:0.4);
         if(restNeed>4)shape*=0.4; // rests plentiful: evenness matters more
-        cost+=shape*W.shape;
+        cost+=shape*W.shape*(workBlock?(W.workShape==null?1:W.workShape):(W.restShape==null?1:W.restShape));
       }
       i=j;
     }
@@ -1064,7 +1072,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
     if(!hasPair&&restNeed>0)cost+=W.noPair;
     // Fairness if 6+ blocks are unavoidable: a second one for the
     // same person costs far more than the first, so they rotate.
-    cost+=sixBlocks*sixBlocks*30000;
+    cost+=sixBlocks*sixBlocks*30000*(W.sixSquare==null?1:W.sixSquare);
     // Rest adjacent to a 休考 day forms 上5休2 with it: reward.
     for(let d=0;d<len;d++)
       if(!row[d]&&!storeRest[d]
@@ -1178,7 +1186,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
   // least coverage/headcount/rest-shape damage. Duty-forced days
   // （主考/值周 blocks, offset so they do not adjoin) and IT weekend
   // work cannot be swapped out.
-  const streakRepair=work=>{
+  const streakRepair=work=>{if(W.ignoreStreak)return work;
     for(let iter=0;iter<200;iter++){
       const baseExcess=streakExcessOf(work);
       if(!baseExcess)return work;
@@ -1225,9 +1233,12 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
     }
     return work;
   };
+  const weeklyFull=full.map((p,f)=>p.weeklyDuty!==false?f:-1).filter(f=>f>=0);
   const evaluate=work=>{
     let cost=0;
     const chiefOnArr={},mainOnArr={};
+    const weekendCounts=Array(F).fill(0);
+    const chiefCounts=Array(F).fill(0),mainCounts=Array(F).fill(0),weeklyCounts=Array(F).fill(0);
     for(const d of coverDays){
       let head=0,chiefOn=0,mainOn=0,bothOn=0;
       for(let f=0;f<F;f++)if(work[f][d]){
@@ -1235,7 +1246,26 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
         if(isChief[f])chiefOn++;
         if(isMain[f])mainOn++;
         if(isChief[f]&&isMain[f])bothOn++;
+        if(isWeekend[d]&&!isIT[f])weekendCounts[f]++;
       }
+      // Approximate actual duty holders (mirrors computeDuties
+      // defaults): chief = first scheduled chief in sidebar order
+      // who is not the expected 主考官； main/weekly = rotation
+      // holder if scheduled, else first scheduled qualified cover.
+      const mainPrefId=mainPrefs?mainPrefs[dates[d]]:null;
+      const weeklyPrefId=weeklyPrefs?weeklyPrefs[dates[d]]:null;
+      let chiefPick=-1,mainPick=-1,weeklyPick=-1;
+      for(let f=0;f<F;f++)if(work[f][d]&&isChief[f]&&full[f].id!==mainPrefId){chiefPick=f;break}
+      if(chiefPick<0)for(let f=0;f<F;f++)if(work[f][d]&&isChief[f]){chiefPick=f;break}
+      {const pf=full.findIndex(p=>p.id===mainPrefId);
+       if(pf>=0&&work[pf][d]&&pf!==chiefPick)mainPick=pf;
+       else for(let f=0;f<F;f++)if(work[f][d]&&isMain[f]&&f!==chiefPick){mainPick=f;break}}
+      {const pf=full.findIndex(p=>p.id===weeklyPrefId);
+       if(pf>=0&&work[pf][d]&&pf!==mainPick)weeklyPick=pf;
+       else for(let f=0;f<F;f++)if(work[f][d]&&full[f].weeklyDuty!==false&&f!==mainPick){weeklyPick=f;break}}
+      if(chiefPick>=0)chiefCounts[chiefPick]++;
+      if(mainPick>=0)mainCounts[mainPick]++;
+      if(weeklyPick>=0)weeklyCounts[weeklyPick]++;
       // Even daily headcount: strong variance penalty (a single swap
       // changes this by far less than the 30000 uncovered penalty, so
       // coverage still wins), plus a heavy charge for an empty day.
@@ -1276,13 +1306,19 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
       // would steal them and the main rotation would diverge.
       if(isChief[f]&&chiefOnArr[d]===1)cost+=2500;
     }
-    for(const [holders,onArr] of[[chiefFull,chiefOnArr],[mainFull,mainOnArr]]){
+    // Weekend fairness (variant D): variance of weekend work days
+    // among non-IT full-timers (IT weekends are mandatory/exempt).
+    {const pool=full.map((p,f)=>f).filter(f=>!isIT[f]);
+     if(pool.length>1){
+       const mean=pool.reduce((a,f)=>a+weekendCounts[f],0)/pool.length;
+       for(const f of pool)cost+=(weekendCounts[f]-mean)**2*W.weekendVar;
+     }}
+    // Duty-count balance (variant E): variance of approximate
+    // 总监考/主考官/值周 counts among each qualified pool.
+    for(const [holders,counts] of[[chiefFull,chiefCounts],[mainFull,mainCounts],[weeklyFull,weeklyCounts]]){
       if(holders.length<2)continue;
-      const credits=holders.map(f=>{
-        let c=0;for(const d of coverDays)if(work[f][d]&&onArr[d])c+=1/onArr[d];return c;
-      });
-      const mean=credits.reduce((a,b)=>a+b,0)/holders.length;
-      for(const v of credits)cost+=(v-mean)*(v-mean)*2;
+      const mean=holders.reduce((a,f)=>a+counts[f],0)/holders.length;
+      for(const f of holders)cost+=(counts[f]-mean)**2*W.dutyVar;
     }
     return cost;
   };
@@ -1419,7 +1455,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
     for(let restart=0;restart<(F>8?3:4);restart++){
       const work=restart<2?initialBalanced(restart):balanceRepair(itRepair(initialWork(restart*2)));
       let cost=evaluate(work);
-      const iters=F>8?10000:16000;
+      const iters=F>8?7000:12000;
       for(let i=0;i<iters;i++){
         const f=Math.floor(rand()*F);
         let rd=-1,wd=-1;
@@ -1458,7 +1494,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
         }
         if(!pair)noPair++;
       }
-      const key=itExcess(work)*2e7+unmetN*1e7+streakExcess*5e5
+      const key=itExcess(work)*2e7+unmetN*1e7+(W.ignoreStreak?0:streakExcess*5e5)
         +Math.max(0,spread-1)*W.spreadKey+noPair*W.noPairKey+cost;
       if(key<bestCost){bestCost=key;best=work.map(r=>[...r])}
     }
@@ -1473,7 +1509,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs,capReduce=
   // evaluate() keep those hard rules intact.
   if(best&&restNeed>0){
     let cur=evaluate(best);
-    for(let iter=0;iter<80;iter++){
+    for(let iter=0;iter<36;iter++){
       let bestMove=null,bestDelta=-50;
       for(let f=0;f<F;f++){
         const rds=coverDays.filter(d=>!best[f][d]);
@@ -1560,13 +1596,13 @@ function variantMetrics(data,year,month,res){
   const mean=heads.length?heads.reduce((a,b)=>a+b,0)/heads.length:0;
   const variance=heads.length?heads.reduce((a,h)=>a+(h-mean)**2,0)/heads.length:0;
   let sixBlocks=0,sixPeople=0,pairPeople=0,workBlocks=0,fiveBlocks=0,
-      restBlocks=0,twoRestBlocks=0,workBlockDays=0,maxStreak=0;
+      restBlocks=0,twoRestBlocks=0,singleRestBlocks=0,workBlockDays=0,maxStreak=0;
   const perPerson=full.map(p=>{
     let run=0,work=0,six=0,pair=false;
     const blocks=[];
-    for(let d=1;d<=len+1;d++){
+    for(let d=1;d<=len;d++){
       const date=pre+String(d).padStart(2,'0');
-      const on=d<=len&&(res.assignments[date]||[]).includes(p.id);
+      const on=(res.assignments[date]||[]).includes(p.id);
       if(on)work++;
       if(d===1||on!==blocks[blocks.length-1].on)blocks.push({on,len:1});
       else blocks[blocks.length-1].len++;
@@ -1576,19 +1612,71 @@ function variantMetrics(data,year,month,res){
         if(b.len===5)fiveBlocks++;
         if(b.len>=6)six++;
         if(b.len>maxStreak)maxStreak=b.len;
-      }else{restBlocks++;if(b.len===2)twoRestBlocks++;if(b.len>=2)pair=true}
+      }else{restBlocks++;if(b.len===2)twoRestBlocks++;if(b.len===1)singleRestBlocks++;if(b.len>=2)pair=true}
     }
     sixBlocks+=six;if(six)sixPeople++;if(pair)pairPeople++;
     return {name:p.name,days:work};
   });
+  // Weekend work range among non-IT full-timers (IT exempt).
+  const weekendCounts=full.filter(p=>!hasRole(p,'it')).map(p=>{
+    let c=0;
+    for(let d=1;d<=len;d++){
+      const date=pre+String(d).padStart(2,'0');
+      if(data.rest&&data.rest[date])continue;
+      const dow=new Date(year,month-1,d).getDay();
+      if((dow===0||dow===6)&&(res.assignments[date]||[]).includes(p.id))c++;
+    }
+    return c;
+  });
+  // Actual duty counts: replay computeDuties on the hypothetical
+  // plan (this month replaced by the variant, manual duty cleared
+  // as applyVariant does, part-time kept, history preserved).
+  const plan2={},duty2={};
+  for(const [date,ids] of Object.entries(data.plan||{}))
+    if(!date.startsWith(pre))plan2[date]=ids;
+  for(const [date,v] of Object.entries(data.duty||{}))
+    if(!date.startsWith(pre))duty2[date]=v;
+  for(let d=1;d<=len;d++){
+    const date=pre+String(d).padStart(2,'0');
+    const kept=((data.plan||{})[date]||[]).filter(id=>partIds.has(id));
+    const ids=[...(res.assignments[date]||[]),...kept];
+    if(ids.length)plan2[date]=ids;
+  }
+  const hypoDuties=computeDuties({staff:data.staff,plan:plan2,
+    rest:data.rest||{},duty:duty2}).duties;
+  // Per-role counts (a person in several pools counts per role).
+  const roleRange=(pool,pick)=>{
+    if(!pool.length)return null;
+    const counts=new Map(pool.map(p=>[p.id,0]));
+    for(let d=1;d<=len;d++){
+      const dt=hypoDuties.get(pre+String(d).padStart(2,'0'));
+      const id=dt?pick(dt):null;
+      if(id!=null&&counts.has(id))counts.set(id,counts.get(id)+1);
+    }
+    const vals=[...counts.values()];
+    return {min:Math.min(...vals),max:Math.max(...vals),
+      spread:Math.max(...vals)-Math.min(...vals)};
+  };
+  const dutyCounts={
+    chief:roleRange(full.filter(p=>hasRole(p,'chief')),dt=>dt.chiefId),
+    main:roleRange(full.filter(p=>hasRole(p,'main')),dt=>dt.mainId),
+    weekly:roleRange(full.filter(p=>p.weeklyDuty!==false),dt=>dt.weeklyId),
+  };
   return {headMin:heads.length?Math.min(...heads):0,
     headMax:heads.length?Math.max(...heads):0,
     spread:heads.length?Math.max(...heads)-Math.min(...heads):0,
     variance,mean,sixBlocks,sixPeople,pairPeople,fullCount:full.length,
     fiveRatio:workBlocks?fiveBlocks/workBlocks:0,
-    twoRestRatio:restBlocks?twoRestBlocks/restBlocks:0,
+    twoRestRatio:restBlocks?twoRestBlocks/restBlocks:0,singleRestBlocks,restBlocks,twoRestBlocks,
     avgWorkBlock:workBlocks?workBlockDays/workBlocks:0,
     maxStreak,unmet:res.unmet.length,perPerson,
+    weekendRange:weekendCounts.length
+      ?[Math.min(...weekendCounts),Math.max(...weekendCounts)]:null,
+    weekendSpread:weekendCounts.length
+      ?Math.max(...weekendCounts)-Math.min(...weekendCounts):0,
+    dutyCounts,
+    dutySpread:['chief','main','weekly']
+      .reduce((a,k)=>a+(dutyCounts[k]?dutyCounts[k].spread:0),0),
     workTarget:res.workTarget,target:res.target};
 }
 // Recommendation: coverage and statutory first (hard, equal in
@@ -1600,6 +1688,7 @@ function recommendVariant(variants){
     const m=v.metrics;
     const score=m.unmet*100+m.sixBlocks*6+Math.max(0,m.spread-1)*4
       +(m.fullCount-m.pairPeople)*3+(1-m.fiveRatio)*8+m.variance*1.5
+      +(m.weekendSpread||0)*0.8+(m.dutySpread||0)*0.3
       +(v.key==='C'?-0.5:0);
     if(score<bestScore){bestScore=score;best=v.key}
   }
@@ -2353,8 +2442,8 @@ function App(){
     if(autoBusy)return;
     const prefs=expectedDutyPrefs(data,year,month);
     const variants=[];
-    for(const key of ['A','B','C']){
-      setAutoBusy('正在计算方案'+key+'（'+AUTO_VARIANTS[key].name+'）…');
+    for(const key of ['A','B','C','D']){
+      setAutoBusy('正在计算方案'+key+'（'+AUTO_VARIANTS[key].name+'，'+(variants.length+1)+'/4）…');
       await new Promise(r=>setTimeout(r,40)); // let 计算中 paint
       const res=autoScheduleMonth(data.staff,year,month,data.rest||{},data.plan||{},prefs,0,'statutory',key);
       variants.push({key,name:AUTO_VARIANTS[key].name,desc:AUTO_VARIANTS[key].desc,
@@ -2771,7 +2860,7 @@ function App(){
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
       <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} disabled=${!!autoBusy} onClick=${autoSchedule}>${autoBusy?autoBusy:copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量上五休二（跨月接续上月末状态，值周与主考官轮换错开不相接）、连上不超过 5 天；兼职排班不受影响、原样保留；兼职无角色。点一键排班会算出三种方案（人数均衡 / 上五休二 / 折中）对比数值，选一个应用。先右键名字给全职设置角色。</p>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量上五休二（跨月接续上月末状态，值周与主考官轮换错开不相接）、连上不超过 5 天；兼职排班不受影响、原样保留；兼职无角色。点一键排班会算出四种方案（人数均衡 / 上五休二 / 折中 / 双休优先）对比数值，选一个应用。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
@@ -2951,8 +3040,11 @@ function App(){
         ['最长连上',m=>m.maxStreak+' 天',m=>-m.maxStreak],
         ['有连休两天',m=>m.pairPeople+' / '+m.fullCount+' 人',m=>m.pairPeople],
         ['上班块正好5天占比',m=>pct(m.fiveRatio),m=>m.fiveRatio],
-        ['休息块正好2天占比',m=>pct(m.twoRestRatio),m=>m.twoRestRatio],
+        ['双休块占比（休息块正好2天）',m=>pct(m.twoRestRatio)+'（'+m.twoRestBlocks+'/'+m.restBlocks+'）',m=>m.twoRestRatio],
+        ['单休次数',m=>m.singleRestBlocks+' 次',m=>-m.singleRestBlocks],
         ['平均上班块长',m=>m.avgWorkBlock.toFixed(1)+' 天',null],
+        ['周末上班天数（非IT）',m=>m.weekendRange?m.weekendRange[0]+'–'+m.weekendRange[1]+' 天':'—',m=>-(m.weekendSpread||0)],
+        ['职务次数（总/主/值）',m=>['chief','main','weekly'].map(k=>m.dutyCounts&&m.dutyCounts[k]?m.dutyCounts[k].min+'–'+m.dutyCounts[k].max:'—').join(' / '),m=>-(m.dutySpread||0)],
         ['缺总监考/主考官',m=>m.unmet+' 天',m=>-m.unmet],
         ['每人上班天数',m=>m.perPerson.map(x=>x.days).join('、')+' 天（法定'+m.target+'）',null],
       ];
@@ -2961,7 +3053,7 @@ function App(){
         <div className="tutcard varcard">
           <div className="tutstep">一键按规则排班</div>
           <h2>选择排班方案</h2>
-          <p className="ovsum">三种方案硬规则相同（法定天数、休考日全员休息、兼职不变、职务轮换、IT周末上班）；区别在人数均匀和上五休二的取舍，缺覆盖天数见下表。绿色数字为该项最好。</p>
+          <p className="ovsum">四种方案硬规则相同（法定天数、休考日全员休息、兼职不变、职务轮换、IT周末上班）；区别在人数均匀、上五休二和双休的取舍，缺覆盖天数见下表。绿色数字为该项最好。</p>
           <div className="ovscroll"><table className="vartable">
             <thead><tr><th></th>${vs.map(v=>html`<th key=${v.key} className=${v.key===rec?'rec':''}>
               <div className="vname">方案${v.key} · ${v.name}${v.key===rec&&html`<span className="recbadge">推荐</span>`}</div>
