@@ -1928,6 +1928,7 @@ function App(){
     }
     const has=Object.values(data.plan).some(a=>a.includes(p.id));
     const sure=sureId===p.id;
+    const roleText=p.part?'':[...roleNames(p),...(p.weeklyDuty===false?['不值周']:[])].join(' · ');
     return html`<div className="person" key=${p.id} data-staff-id=${p.id} data-part=${String(!!p.part)}>
       <button type="button" className=${'tag'+(p.part?' part':'')+(sel===p.id?' sel':'')+tagCls(p)}
         style=${tagStyle(p)} onPointerDown=${startDrag(p)} onContextMenu=${openColorPop(p)} title="右键换颜色 / 设置角色"
@@ -1943,7 +1944,7 @@ function App(){
         if(sel===p.id)setSel(null);
         save();bump();
       })}
-      ${!p.part&&html`<span className="roleline">${[...roleNames(p),p.weeklyDuty===false?'不值周':'值周'].join(' · ')}</span>`}
+      ${roleText&&html`<span className="roleline">${roleText}</span>`}
       ${gap>=7&&html`<span className="gap-hint">连续${gap}天未排</span>`}
     </div>`;
   };
