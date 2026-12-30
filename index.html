@@ -1111,8 +1111,9 @@ function initialData(){
 
 
 // ---- 月总览 ----
-// Per-person month stats + anomaly list. 休息天数 counts non-休考 days
-// not worked; 连休两天 = any two consecutive calendar days in the month
+// Per-person month stats + anomaly list. 休息天数 counts all days in
+// the month not worked, 休考 days included; 连休两天 = any two
+// consecutive calendar days in the month
 // not worked （休考 counts as rest). 最长连上 uses the streak ending on
 // each worked day, so a run started last month still shows in full.
 function monthOverview(data,year,month,dutyMap){
@@ -1131,7 +1132,7 @@ function monthOverview(data,year,month,dutyMap){
   const anomalies=[];
   const fullRows=(data.staff||[]).filter(p=>!p.part&&inMonth(p)).map(p=>{
     const workDays=dates.filter(d=>worked(p,d)).length;
-    const restDays=cover.filter(d=>!worked(p,d)).length;
+    const restDays=dates.filter(d=>!worked(p,d)).length;
     const hasPair=dates.some((d,i)=>i<len-1&&!worked(p,d)&&!worked(p,dates[i+1]));
     let maxStreak=0,streakDate=null;
     for(const d of dates)if(worked(p,d)){const st=streakEndAt(p,d);
@@ -2305,7 +2306,7 @@ function App(){
               </tr>`)}</tbody>
             </table></div>
           </div>`}
-          <p className="hint">休息天数指非休考日里没上班的天数；连休两天含休考日相邻的休息；最长连上含上月末接续的天数。点带日期的异常可定位到那一天。</p>
+          <p className="hint">休息天数指本月没上班的天数，含休考日；连休两天含休考日相邻的休息；最长连上含上月末接续的天数。点带日期的异常可定位到那一天。</p>
         </div>
       </div>`})()}
     ${tutOpen&&!READONLY&&html`<div className="tutoverlay\" role="dialog" aria-modal="true" aria-label="使用教程"
