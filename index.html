@@ -377,7 +377,9 @@ const HOLIDAYS={'01-01':'元旦','05-01':'劳动节','10-01':'国庆节',
 const holidayOf=date=>HOLIDAYS[date]||HOLIDAYS[date.slice(5)]||'';
 
 const ROLES=[{id:'chief',label:'总监考',short:'总'},{id:'main',label:'主考官',short:'主'},{id:'it',label:'IT',short:'IT'}];
-const hasRole=(p,r)=>!!(p.roles&&p.roles.includes(r));
+const hasRole=(p,r)=>!p.part&&!!(p.roles&&p.roles.includes(r));
+// Part-timers have no roles at all: strip legacy roles on load/save.
+const stripPartRoles=d=>{for(const p of (d&&d.staff)||[])if(p.part)delete p.roles;return d};
 const roleNames=p=>ROLES.filter(r=>hasRole(p,r.id)).map(r=>r.label);
 
 // ---- 一键按规则排班 ----
@@ -386,14 +388,15 @@ const roleNames=p=>ROLES.filter(r=>hasRole(p,r.id)).map(r=>r.label);
 // HOLIDAYS table above; 调休 is not marked anywhere in this app, so it is
 // ignored here too). Rest days rotate (not necessarily weekends) and are
 // shaped into consecutive pairs as much as possible. Every non-休考 day
-// must have at least one 总监考 and one 主考官 who are different people;
-// part-timers are only added to fill those two slots when full-timers
-// cannot cover them. IT is a label only, with no daily requirement.
+// must have at least one 总监考 and one 主考官 who are different people.
+// Part-timers are NOT touched: their existing assignments stay as-is and
+// are never added or removed. Part-timers have no roles, so coverage
+// counts full-timers only. IT is a label only, with no daily requirement.
 // Search: deterministic simulated annealing over full-timers' rest days
 // (swap a rest day with a work day, so counts stay exact), minimizing
 // uncovered slots first, then part-timer use, long work streaks, and
 // badly-shaped rest blocks.
-function autoScheduleMonth(staff,year,month,restMap){
+function autoScheduleMonth(staff,year,month,restMap,planMap){
   const len=new Date(year,month,0).getDate();
   const dates=[],dows=[],storeRest=[],isWeekend=[],isHoliday=[];
   let statutoryRest=0;
@@ -412,42 +415,23 @@ function autoScheduleMonth(staff,year,month,restMap){
   const workTarget=Math.min(target,coverDays.length);
   const restNeed=coverDays.length-workTarget; // extra rest among cover days
   const F=full.length;
-  const partChief=part.filter(p=>hasRole(p,'chief'));
-  const partMain=part.filter(p=>hasRole(p,'main'));
-
-  // Can part-timers fill a day given full-timer chief/main presence?
-  // Returns {need:part-timers required} or {need:-1} if impossible.
-  const partNeed=(chiefIds,mainIds)=>{
-    const distinct=chiefIds.some(c=>mainIds.some(m=>m!==c));
-    if(distinct)return 0;
-    if(!chiefIds.length&&!mainIds.length){
-      return partChief.some(c=>partMain.some(m=>m.id!==c.id))?2:-1;
-    }
-    if(!chiefIds.length)return partChief.some(c=>mainIds.some(m=>m!==c.id))?1:-1;
-    if(!mainIds.length)return partMain.some(m=>chiefIds.some(c=>c!==m.id))?1:-1;
-    // sole chief == sole main: one more person with either role
-    const a=chiefIds[0];
-    return (partChief.some(c=>c.id!==a)||partMain.some(m=>m.id!==a))?1:-1;
-  };
+  // Existing part-time assignments (kept untouched); they count toward
+  // chief/main coverage. partOn[d] = part-timer ids already on that day.
+  const partIds=new Set(part.map(p=>p.id));
+  const partOn=dates.map(date=>((planMap&&planMap[date])||[]).filter(id=>partIds.has(id)));
+  const partRestWarn=dates.filter((date,d)=>storeRest[d]&&partOn[d].length);
+  const partKept=partOn.reduce((a,ids)=>a+ids.length,0);
 
   // work[f][d] boolean; store-rest days always false.
   const chiefFull=full.map((p,f)=>hasRole(p,'chief')?f:-1).filter(f=>f>=0);
   const mainFull=full.map((p,f)=>hasRole(p,'main')?f:-1).filter(f=>f>=0);
-  const partPairOK=partChief.some(c=>partMain.some(m=>m.id!==c.id));
   const evaluate=work=>{
     let cost=0;
     for(const d of coverDays){
-      let cc=0,mc=0,cs=0,ms=0;
-      for(const f of chiefFull)if(work[f][d]){cc++;cs+=full[f].id}
-      for(const f of mainFull)if(work[f][d]){mc++;ms+=full[f].id}
-      const distinct=cc>0&&mc>0&&!(cc===1&&mc===1&&cs===ms);
-      if(distinct)continue;
-      let need;
-      if(!cc&&!mc)need=partPairOK?2:-1;
-      else if(!cc)need=(mc>=2?partChief.length>0:partChief.some(c=>c.id!==ms))?1:-1;
-      else if(!mc)need=(cc>=2?partMain.length>0:partMain.some(m=>m.id!==cs))?1:-1;
-      else need=(partChief.some(c=>c.id!==cs)||partMain.some(m=>m.id!==cs))?1:-1;
-      cost+=need<0?10000:need*400;
+      const chiefIds=[],mainIds=[];
+      for(const f of chiefFull)if(work[f][d])chiefIds.push(full[f].id);
+      for(const f of mainFull)if(work[f][d])mainIds.push(full[f].id);
+      if(!chiefIds.some(c=>mainIds.some(m=>m!==c)))cost+=10000;
     }
     for(let f=0;f<F;f++){
       let run=0,restRun=0,weekendWork=0;
@@ -543,56 +527,22 @@ function autoScheduleMonth(staff,year,month,restMap){
   }
 
   const assignments={},unmet=[];
-  const partUse=new Map(part.map(p=>[p.id,0]));
-  const pickPart=(pool,excludeId)=>{
-    const cands=pool.filter(p=>p.id!==excludeId)
-      .sort((a,b)=>(partUse.get(a.id)-partUse.get(b.id))||(a.id-b.id));
-    return cands[0]||null;
-  };
   for(const d of coverDays){
     const ids=[];
     for(let f=0;f<F;f++)if(best[f][d])ids.push(full[f].id);
-    const chiefIds=ids.filter(id=>hasRole(active.find(p=>p.id===id),'chief'));
-    const mainIds=ids.filter(id=>hasRole(active.find(p=>p.id===id),'main'));
-    const need=partNeed(chiefIds,mainIds);
-    if(need>0){
-      if(!chiefIds.length&&!mainIds.length){
-        // choose a distinct chief/main part-timer pair, least used first
-        let pair=null,bestPairCost=Infinity;
-        for(const c of partChief)for(const m of partMain){
-          if(c.id===m.id)continue;
-          const cst=partUse.get(c.id)+partUse.get(m.id);
-          if(cst<bestPairCost){bestPairCost=cst;pair=[c,m]}
-        }
-        if(pair)for(const p of pair){ids.push(p.id);partUse.set(p.id,partUse.get(p.id)+1)}
-      }else if(!chiefIds.length){
-        const p=partChief.filter(c=>mainIds.some(m=>m!==c.id))
-          .sort((a,b)=>(partUse.get(a.id)-partUse.get(b.id))||(a.id-b.id))[0];
-        if(p){ids.push(p.id);partUse.set(p.id,partUse.get(p.id)+1)}
-      }else if(!mainIds.length){
-        const p=partMain.filter(m=>chiefIds.some(c=>c!==m.id))
-          .sort((a,b)=>(partUse.get(a.id)-partUse.get(b.id))||(a.id-b.id))[0];
-        if(p){ids.push(p.id);partUse.set(p.id,partUse.get(p.id)+1)}
-      }else{
-        const a=chiefIds[0];
-        const p=pickPart([...partChief,...partMain].filter((v,i,arr)=>arr.indexOf(v)===i),a);
-        if(p){ids.push(p.id);partUse.set(p.id,partUse.get(p.id)+1)}
-      }
-    }
-    // verify final coverage for the report
-    const finalChief=ids.filter(id=>hasRole(active.find(p=>p.id===id),'chief'));
-    const finalMain=ids.filter(id=>hasRole(active.find(p=>p.id===id),'main'));
-    if(!finalChief.some(c=>finalMain.some(m=>m!==c))){
-      const reason=!finalChief.length&&!finalMain.length?'缺总监考和主考官'
-        :!finalChief.length?'缺总监考'
-        :!finalMain.length?'缺主考官'
+    const chiefIds=ids.filter(id=>hasRole(full.find(p=>p.id===id),'chief'));
+    const mainIds=ids.filter(id=>hasRole(full.find(p=>p.id===id),'main'));
+    if(!chiefIds.some(c=>mainIds.some(m=>m!==c))){
+      const reason=!chiefIds.length&&!mainIds.length?'缺总监考和主考官'
+        :!chiefIds.length?'缺总监考'
+        :!mainIds.length?'缺主考官'
         :'总监考与主考官为同一人，无人可补';
       unmet.push({date:dates[d],reason});
     }
     if(ids.length)assignments[dates[d]]=ids;
   }
   return{assignments,unmet,target,workTarget,statutoryRest,
-    partDays:[...partUse.values()].reduce((a,b)=>a+b,0),
+    partKept,partRestWarn,
     shortfall:target-workTarget};
 }
 
@@ -651,7 +601,7 @@ const TUT_STEPS=[
    '左侧是员工名单。<b>按住名字拖到日历的日期上</b>，就排好了；日历里的名牌也能拖到别的日期，或点 × 移除。',
    '也可以<b>先点一下名字选中</b>，再连续点多个日期，适合一个人连排好几天。']},
  {title:'调整顺序和休考日',body:[
-   '在左侧名单里<b>拖动员工</b>可以调整顺序（全职、兼职各自排），日历和导出都会自动按这个顺序显示。<b>右键名字</b>可以给员工换颜色，还能勾选<b>总监考 / 主考官 / IT</b> 角色（可身兼多职）；左侧「一键按规则排班」会按每天至少一名总监考和一名主考官、全职法定工作日轮休尽量连休来自动排整月。',
+   '在左侧名单里<b>拖动员工</b>可以调整顺序（全职、兼职各自排），日历和导出都会自动按这个顺序显示。<b>右键名字</b>可以给员工换颜色，全职还能勾选<b>总监考 / 主考官 / IT</b> 角色（可身兼多职，兼职无角色）；左侧「一键按规则排班」会按每天至少一名总监考和一名主考官、全职法定工作日轮休尽量连休来自动排整月。',
    '鼠标移到日期上，右上角会出现<b>「休考」</b>，点一下把那天标为休考日，整格变灰显示「休」；再点一次取消。<b>右键日期</b>可以复制当天安排、粘贴到别的日期。']},
  {title:'切换月份和复制排班',body:[
    '点左上角的<b>年月标题</b>（如「2026年12月」）可以选择年月，也可以「回到本月」。',
@@ -704,7 +654,7 @@ function initialData(){
   if(READONLY)return{staff:[],plan:{},rest:{},next:1};
   let data={staff:['张伟','王芳','李娜','刘强'].map((n,i)=>({id:i+1,name:n,h:i*83%360})),plan:{},next:5};
   try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.staff)data=s}catch(e){}
-  return data;
+  return stripPartRoles(data);
 }
 
 function App(){
@@ -806,6 +756,7 @@ function App(){
   const pushRef=useRef(null);
   const save=useCallback(()=>{
     if(READONLY)return;
+    stripPartRoles(dataRef.current);
     cache(Date.now());const s=syncRef.current;if(!s.ready)return;
     s.pending=true;write(META,{sha:s.sha,pending:true});status('等待保存…');
     clearTimeout(s.timer);s.timer=setTimeout(()=>pushRef.current(),2000);
@@ -822,7 +773,7 @@ function App(){
           {cache:'no-store',headers:{Authorization:'Bearer '+VIEW_TOKEN,Accept:'application/vnd.github+json'}});
         if(!res.ok)throw new Error(res.status);
         const file=await res.json();
-        dataRef.current=JSON.parse(decode(file.content));
+        dataRef.current=stripPartRoles(JSON.parse(decode(file.content)));
         setRoState('ok');bump();
       }catch(e){setRoState('error')}
       return false;
@@ -835,7 +786,7 @@ function App(){
       const res=await api('/contents/data.json');
       if(res.ok){
         const file=await res.json(),meta=read(META);
-        const cloudData=JSON.parse(decode(file.content));
+        const cloudData=stripPartRoles(JSON.parse(decode(file.content)));
         if(canon(cloudData)===canon(dataRef.current)){
           s.sha=file.sha;s.ready=true;write(META,{sha:s.sha,pending:false});
           status('已与 GitHub 同步');
@@ -1039,6 +990,7 @@ function App(){
     save();bump();
   };
   const toggleRole=(p,role)=>{
+    if(p.part)return;
     const roles=new Set(p.roles||[]);
     if(roles.has(role))roles.delete(role);else roles.add(role);
     if(roles.size)p.roles=ROLES.map(r=>r.id).filter(id=>roles.has(id));
@@ -1110,20 +1062,25 @@ function App(){
     runAutoSchedule();
   };
   const runAutoSchedule=()=>{
-    const res=autoScheduleMonth(data.staff,year,month,data.rest||{});
+    const res=autoScheduleMonth(data.staff,year,month,data.rest||{},data.plan||{});
     backupRef.current={};
     const daysInMonth=new Date(year,month,0).getDate();
+    const partIdSet=new Set(data.staff.filter(p=>p.part).map(p=>p.id));
     for(let d=1;d<=daysInMonth;d++){
       const date=pre0(d);
       backupRef.current[date]=[...(data.plan[date]||[])];
-      delete data.plan[date];
+      // part-time assignments stay exactly as-is; only full-time rescheduled
+      const kept=(data.plan[date]||[]).filter(id=>partIdSet.has(id));
+      if(kept.length)data.plan[date]=kept;else delete data.plan[date];
     }
     for(const [date,ids] of Object.entries(res.assignments))
       for(const id of ids)assign(date,id);
     setUndoLabel('撤销一键排班');setUndoVisible(true);
     let text='已按规则排班：全职每人 '+res.workTarget+' 天（本月法定工作日 '+res.target+' 天），休息尽量连休';
-    if(res.partDays)text+='；兼职补位 '+res.partDays+' 人次';
+    text+='；兼职原有排班保持不变'+(res.partKept?'（'+res.partKept+' 人次）':'');
     text+='。';
+    if(res.partRestWarn&&res.partRestWarn.length)
+      text+='注意：'+res.partRestWarn.map(d=>d.slice(5)).join('、')+' 是休考日但有兼职排班，已按原样保留，请确认。';
     if(res.shortfall>0)text+='注意：休考日太多，全职最多只能排 '+res.workTarget+' 天，差法定 '+res.shortfall+' 天。';
     if(res.unmet.length){
       const shown=res.unmet.slice(0,6).map(u=>u.date.slice(5)+' '+u.reason).join('；');
@@ -1381,7 +1338,7 @@ function App(){
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
       <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} onClick=${autoSchedule}>${copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人）；全职按本月法定工作日轮休、尽量连休，兼职只补缺口。先右键名字设置角色。</p>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人）；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
@@ -1459,13 +1416,15 @@ function App(){
       return html`<div className="colorpop" ref=${colorPopRef} role="dialog" aria-label="设置角色和颜色"
         style=${{left:colorPop.x+'px',top:colorPop.y+'px'}}>
         <h3>${p.name}</h3>
-        <p className="poplabel">角色（可多选）</p>
+        ${p.part
+          ?html`<p className="poplabel">兼职无角色</p>`
+          :html`<p className="poplabel">角色（可多选）</p>
         <div className="roles">
           ${ROLES.map(r=>html`<label key=${r.id} className=${'rolechk'+(hasRole(p,r.id)?' on':'')}>
             <input type="checkbox" checked=${hasRole(p,r.id)}
               onChange=${()=>toggleRole(p,r.id)} />${r.label}
           </label>`)}
-        </div>
+        </div>`}
         <p className="poplabel">颜色</p>
         <div className="cgrid">
           ${STAFF_COLORS.map(c=>html`<button type="button" key=${c} aria-label=${'颜色'+c}
