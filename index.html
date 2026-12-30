@@ -56,7 +56,8 @@ summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
 </head>
 <body>
 <aside>
-  <div class="row"><button id="prevmonth" type="button">上个月</button><select id="year" aria-label="年份"></select><select id="month" aria-label="月份"></select><button id="nextmonth" type="button">下个月</button></div>
+  <div class="row"><select id="year" aria-label="年份"></select><select id="month" aria-label="月份"></select></div>
+  <div class="row" style="margin-top:6px"><button id="prevmonth" type="button" style="flex:1">上个月</button><button id="nextmonth" type="button" style="flex:1">下个月</button></div>
   <h2>员工</h2>
   <div id="staff"></div>
   <select id="kind" aria-label="新员工类型"><option value="">全职</option><option value="1">兼职</option></select>
