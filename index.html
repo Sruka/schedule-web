@@ -798,7 +798,8 @@ function App(){
       </details>
       <p className="hint" role="status">${cloud}</p>
       <p className="hint" role="status">${msg}</p>
-      <h2>只读分享</h2>
+      <details>
+        <summary>只读分享</summary>
       <p className="hint">在 GitHub 创建一个仅限 schedule-data 仓库、Contents 只读的令牌，填在这里生成链接。链接持有者只能看排班，不能修改。</p>
       <input type="password" placeholder="只读令牌 token" aria-label="只读令牌" className="wide" autoComplete="off"
         value=${shareToken} onChange=${e=>setShareToken(e.target.value)} />
@@ -806,6 +807,7 @@ function App(){
       ${shareLink&&html`<input className="sharelink" readOnly aria-label="只读链接" value=${shareLink}
         onFocus=${e=>e.target.select()} />`}
       <p className="hint" role="status">${shareMsg}</p>
+      </details>
       <h2>主题色</h2>
       <div className="swatches">
         ${THEMES.map(t=>html`<button type="button" key=${t.id} aria-label=${'主题色'+t.name} title=${t.name}
