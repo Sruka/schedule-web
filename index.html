@@ -343,6 +343,7 @@ padding:8px;border-radius:10px;cursor:pointer;min-height:0}
 .dutyline{grid-column:1/-1;font-size:11.5px;line-height:1.35;color:var(--mute);
 white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px 2px}
 .dutyline b{color:var(--ink);font-weight:600}
+.weekmark{margin-left:4px;font-size:10px;font-weight:700;color:var(--acc);vertical-align:1px}
 </style>
 <script type="importmap">
 {"imports":{
@@ -395,8 +396,12 @@ const hasRole=(p,r)=>!p.part&&!!(p.roles&&p.roles.includes(r));
 const stripPartRoles=d=>{for(const p of (d&&d.staff)||[])if(p.part)delete p.roles;return d};
 const roleNames=p=>ROLES.filter(r=>hasRole(p,r.id)).map(r=>r.label);
 
-// ---- 每日职务（总监考 / 主考官）----
-// data.duty[date]={chief:id,main:id} holds manual overrides only.
+// ---- 每日职务（总监考 / 主考官 / 值周）----
+// data.duty[date]={chief:id,main:id,weekly:id} holds manual overrides only.
+// 值周 rotates among participating full-timers (no role needed,
+// part-time excluded; staff.weeklyDuty===false opts out, default in)
+// in sidebar order, 5 actual duty days per turn, same cycle/history/
+// cover rules as 主考官； shown as a small 值 mark on the name tag.
 // Defaults: 总监考 = first scheduled chief-qualified full-timer in
 // sidebar order. 主考官 rotates among all main-qualified full-timers
 // in sidebar order, 5 actual duty days per turn; within a cycle
@@ -425,11 +430,41 @@ function rotationAdvance(state,mains,date){
   }
   state.currentId=mains.length?mains[0].id:null;
 }
+function settleRotation(state,pool,byId,date){
+  let guard=0;
+  while(state.currentId!=null&&guard++<pool.length+2){
+    const cur=byId.get(state.currentId);
+    if(state.done.includes(state.currentId)||(state.counts[state.currentId]||0)>=5){
+      if(!state.done.includes(state.currentId))state.done.push(state.currentId);
+      rotationAdvance(state,pool,date);
+    }else if(!dutyEligible(cur,date)){
+      if(!state.done.includes(state.currentId))state.done.push(state.currentId);
+      rotationAdvance(state,pool,date);
+    }else break;
+  }
+}
+function pickRotation(state,pool,byId,date,schedSet,excludeId){
+  settleRotation(state,pool,byId,date);
+  const cand=id=>id!==excludeId&&schedSet.has(id)&&dutyEligible(byId.get(id),date);
+  if(state.currentId!=null&&cand(state.currentId))return state.currentId;
+  const idx=pool.findIndex(p=>p.id===state.currentId);
+  const ordered=pool.map((_,k)=>pool[(idx+1+k)%pool.length]);
+  return (ordered.find(p=>!state.done.includes(p.id)&&cand(p.id))
+    ||ordered.find(p=>cand(p.id))||{}).id??null;
+}
+function countRotation(state,id){
+  if(id!=null&&!state.done.includes(id)){
+    state.counts[id]=(state.counts[id]||0)+1;
+    if(state.counts[id]>=5)state.done.push(id);
+  }
+}
 function computeDuties(data,until){
   const staff=data.staff||[],byId=new Map(staff.map(p=>[p.id,p]));
   const order=new Map(staff.map((p,i)=>[p.id,i]));
   const mains=staff.filter(p=>hasRole(p,'main'));
   const state={currentId:mains.length?mains[0].id:null,counts:{},done:[]};
+  const weeklyPool=staff.filter(p=>!p.part&&p.weeklyDuty!==false);
+  const wState={currentId:weeklyPool.length?weeklyPool[0].id:null,counts:{},done:[]};
   const duties=new Map();
   const dateSet=new Set([...Object.keys(data.plan||{}),...Object.keys(data.duty||{}),
     ...Object.keys(data.rest||{})]);
@@ -449,70 +484,45 @@ function computeDuties(data,until){
     if(chiefId==null)
       chiefId=scheduled.find(id=>id!==mainId&&hasRole(byId.get(id),'chief')
         &&dutyEligible(byId.get(id),date))??null;
-    if(mainId==null&&mains.length){
-      // settle turn holder: completed or left -> advance
-      let guard=0;
-      while(state.currentId!=null&&guard++<mains.length+2){
-        const cur=byId.get(state.currentId);
-        if(state.done.includes(state.currentId)||(state.counts[state.currentId]||0)>=5){
-          if(!state.done.includes(state.currentId))state.done.push(state.currentId);
-          rotationAdvance(state,mains,date);
-        }else if(!dutyEligible(cur,date)){
-          if(!state.done.includes(state.currentId))state.done.push(state.currentId);
-          rotationAdvance(state,mains,date);
-        }else break;
-      }
-      const cand=id=>id!==chiefId&&schedSet.has(id)&&dutyEligible(byId.get(id),date);
-      if(state.currentId!=null&&cand(state.currentId))mainId=state.currentId;
-      else{
-        const idx=mains.findIndex(p=>p.id===state.currentId);
-        const ordered=mains.map((_,k)=>mains[(idx+1+k)%mains.length]);
-        mainId=(ordered.find(p=>!state.done.includes(p.id)&&cand(p.id))
-          ||ordered.find(p=>cand(p.id))||{}).id??null;
-      }
-    }
-    if(mainId!=null&&!state.done.includes(mainId)){
-      state.counts[mainId]=(state.counts[mainId]||0)+1;
-      if(state.counts[mainId]>=5)state.done.push(mainId);
-    }
-    duties.set(date,{chiefId,mainId,
+    if(mainId==null&&mains.length)
+      mainId=pickRotation(state,mains,byId,date,schedSet,chiefId);
+    countRotation(state,mainId);
+    let weeklyId=(ov.weekly!=null&&schedSet.has(ov.weekly)
+      &&byId.get(ov.weekly)&&byId.get(ov.weekly).weeklyDuty!==false
+      &&dutyEligible(byId.get(ov.weekly),date))?ov.weekly:null;
+    if(weeklyId==null&&weeklyPool.length)
+      weeklyId=pickRotation(wState,weeklyPool,byId,date,schedSet,null);
+    countRotation(wState,weeklyId);
+    duties.set(date,{chiefId,mainId,weeklyId,
       chiefOv:validOv(ov.chief,'chief')!=null&&chiefId===ov.chief,
-      mainOv:validOv(ov.main,'main')!=null&&mainId===ov.main});
+      mainOv:validOv(ov.main,'main')!=null&&mainId===ov.main,
+      weeklyOv:weeklyId!=null&&weeklyId===ov.weekly});
   }
-  return{duties,state,mains};
+  return{duties,state,mains,wState,weeklyPool};
 }
-// Expected main-examiner sequence for a month (for auto-schedule):
-// continue the rotation from history before the month, 5 duty days
+// Expected 主考官 / 值周 sequences for a month (for auto-schedule):
+// continue both rotations from history before the month, 5 duty days
 // per person over non-休考 days, regardless of who ends up resting.
-function expectedMainPrefs(data,year,month){
-  const {state,mains}=computeDuties(data,year+'-'+pad(month)+'-01');
-  const prefs={};
-  if(!mains.length)return prefs;
+function expectedDutyPrefs(data,year,month){
+  const {state,mains,wState,weeklyPool}=computeDuties(data,year+'-'+pad(month)+'-01');
+  const prefs={main:{},weekly:{}};
   const byId=new Map((data.staff||[]).map(p=>[p.id,p]));
   const len=new Date(year,month,0).getDate();
   for(let d=1;d<=len;d++){
     const date=year+'-'+pad(month)+'-'+pad(d);
     if(data.rest&&data.rest[date])continue;
-    let guard=0;
-    while(state.currentId!=null&&guard++<mains.length+2){
-      const cur=byId.get(state.currentId);
-      if(state.done.includes(state.currentId)||(state.counts[state.currentId]||0)>=5){
-        if(!state.done.includes(state.currentId))state.done.push(state.currentId);
-        rotationAdvance(state,mains,date);
-      }else if(!dutyEligible(cur,date)){
-        if(!state.done.includes(state.currentId))state.done.push(state.currentId);
-        rotationAdvance(state,mains,date);
-      }else break;
+    if(mains.length){
+      settleRotation(state,mains,byId,date);
+      if(state.currentId!=null){prefs.main[date]=state.currentId;countRotation(state,state.currentId)}
     }
-    if(state.currentId==null)continue;
-    prefs[date]=state.currentId;
-    if(!state.done.includes(state.currentId)){
-      state.counts[state.currentId]=(state.counts[state.currentId]||0)+1;
-      if(state.counts[state.currentId]>=5)state.done.push(state.currentId);
+    if(weeklyPool.length){
+      settleRotation(wState,weeklyPool,byId,date);
+      if(wState.currentId!=null){prefs.weekly[date]=wState.currentId;countRotation(wState,wState.currentId)}
     }
   }
   return prefs;
 }
+const expectedMainPrefs=(data,year,month)=>expectedDutyPrefs(data,year,month).main;
 
 // ---- 一键按规则排班 ----
 // Full-time staff each work exactly the month's statutory workdays
@@ -565,11 +575,14 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
   const mainFull=full.map((p,f)=>hasRole(p,'main')?f:-1).filter(f=>f>=0);
   const isChief=full.map(p=>hasRole(p,'chief')),isMain=full.map(p=>hasRole(p,'main'));
   const isIT=full.map(p=>hasRole(p,'it'));
-  // Duty-block hard constraint: the colleague whose 主考官 turn it is
-  // (5-day rotation continuing from history, via dutyPrefs) must work
-  // all 5 duty days of their block — no rest inside the block. 休考
-  // days are not in dutyPrefs, so blocks pause over them.
-  const dutyDays=full.map(p=>coverDays.filter(d=>dutyPrefs&&dutyPrefs[dates[d]]===p.id));
+  // Duty-block hard constraint: the colleague whose 主考官 or 值周 turn
+  // it is (5-day rotations continuing from history, via dutyPrefs)
+  // must work all 5 duty days of their block — no rest inside the
+  // block. 休考 days are not in dutyPrefs, so blocks pause over them.
+  const mainPrefs=dutyPrefs&&(dutyPrefs.main||dutyPrefs);
+  const weeklyPrefs=dutyPrefs&&dutyPrefs.weekly;
+  const dutyDays=full.map(p=>coverDays.filter(d=>
+    (mainPrefs&&mainPrefs[dates[d]]===p.id)||(weeklyPrefs&&weeklyPrefs[dates[d]]===p.id)));
   // If duty days exceed statutory workdays (e.g. only one 主考官 all
   // month), force only the first workTarget of them; the rest are
   // reported as forcedMissed (best effort, counts stay exact).
@@ -734,8 +747,8 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
     // continuing from history) should be scheduled and able to take
     // the main duty that day (not resting, not sole chief+main).
     for(let f=0;f<F;f++)for(const d of forced[f])if(!work[f][d])cost+=100000;
-    if(dutyPrefs)for(const d of coverDays){
-      const prefId=dutyPrefs[dates[d]];
+    if(mainPrefs)for(const d of coverDays){
+      const prefId=mainPrefs[dates[d]];
       if(prefId==null)continue;
       const f=full.findIndex(p=>p.id===prefId);
       if(f<0)continue;
@@ -976,7 +989,7 @@ const TUT_STEPS=[
    '也可以<b>先点一下名字选中</b>，再连续点多个日期，适合一个人连排好几天。']},
  {title:'调整顺序和休考日',body:[
    '在左侧名单里<b>拖动员工</b>可以调整顺序（全职、兼职各自排），日历和导出都会自动按这个顺序显示。<b>右键名字</b>可以给员工换颜色，全职还能勾选<b>总监考 / 主考官 / IT</b> 角色（可身兼多职，兼职无角色）；左侧「一键按规则排班」会按每天至少一名总监考和一名主考官、全职法定工作日轮休尽量连休来自动排整月。',
-   '鼠标移到日期上，右上角会出现<b>「休考」</b>，点一下把那天标为休考日，整格变灰显示「休」；再点一次取消。<b>右键日期</b>可以复制当天安排、粘贴到别的日期，还能手动设置当天的<b>总监考/主考官</b>（默认总监考按左侧顺序、主考官五天轮换）。']},
+   '鼠标移到日期上，右上角会出现<b>「休考」</b>，点一下把那天标为休考日，整格变灰显示「休」；再点一次取消。<b>右键日期</b>可以复制当天安排、粘贴到别的日期，还能手动设置当天的<b>总监考/主考官/值周同事</b>（默认总监考按左侧顺序、主考官和值周各五天轮换，值周名牌标「值」）。']},
  {title:'切换月份和复制排班',body:[
    '点左上角的<b>年月标题</b>（如「2026年12月」）可以选择年月，也可以「回到本月」。',
    '「复制排班」能把上一周复制到这周，或用这周铺满本月后面几周。复制会覆盖已有排班，所以要<b>点两次确认</b>，复制后还能撤销。']},
@@ -995,15 +1008,16 @@ const summarize=d=>{
   return{names:(d.staff||[]).filter(p=>!p.left).map(p=>p.name),staff:(d.staff||[]).length,
     total:pairs.size,dates,months:[...new Set(dates.map(x=>x.slice(0,7)))],
     latest:dates[dates.length-1]||'',rest:Object.keys(d.rest||{}).filter(k=>d.rest[k]).length,
-    duty:Object.values(d.duty||{}).filter(v=>v&&(v.chief!=null||v.main!=null)).length};
+    duty:Object.values(d.duty||{}).filter(v=>v&&(v.chief!=null||v.main!=null||v.weekly!=null)).length};
 };
 const isDefaultData=d=>{const s=summarize(d);return s.total===0&&s.rest===0&&
   JSON.stringify((d.staff||[]).map(p=>p.name))===JSON.stringify(['张伟','王芳','李娜','刘强'])};
 const canon=d=>JSON.stringify({staff:(d.staff||[]).map(p=>[p.id,p.name,!!p.part,p.left||'',p.h||0,p.color||'',(p.roles||[]).slice().sort().join(',')]),
+  weeklyDuty:(d.staff||[]).map(p=>p.weeklyDuty===false?0:1).join(''),
   plan:Object.keys(d.plan||{}).sort().filter(k=>(d.plan[k]||[]).length).map(k=>[k,[...d.plan[k]].sort((a,b)=>a-b)]),
   rest:Object.keys(d.rest||{}).filter(k=>d.rest[k]).sort(),
-  duty:Object.keys(d.duty||{}).sort().filter(k=>d.duty[k]&&(d.duty[k].chief!=null||d.duty[k].main!=null))
-    .map(k=>[k,d.duty[k].chief??null,d.duty[k].main??null])});
+  duty:Object.keys(d.duty||{}).sort().filter(k=>d.duty[k]&&(d.duty[k].chief!=null||d.duty[k].main!=null||d.duty[k].weekly!=null))
+    .map(k=>[k,d.duty[k].chief??null,d.duty[k].main??null,d.duty[k].weekly??null])});
 const fmtTime=t=>t?new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'未知';
 function recommend(local,cloud,localAt,cloudAt){
   const L=summarize(local),C=summarize(cloud);
@@ -1367,16 +1381,17 @@ function App(){
     data.duty=data.duty||{};
     const cur={...(data.duty[date]||{})};
     const other=role==='chief'?'main':'chief';
+    const label=role==='chief'?'总监考':role==='main'?'主考官':'值周同事';
     let note='';
     if(id==null){
       delete cur[role];
-      note='已恢复默认'+(role==='chief'?'总监考':'主考官')+'（'+date+'）。';
+      note='已恢复默认'+label+'（'+date+'）。';
     }else{
       const p=data.staff.find(x=>x.id===id);
-      if(!p||!hasRole(p,role)||!assign(date,id)){
-        setAutomsg('设置失败：该员工没有此角色或已离职。');return;
+      if(!p||(role==='weekly'?(p.part||p.weeklyDuty===false):!hasRole(p,role))||!assign(date,id)){
+        setAutomsg(role==='weekly'?'设置失败：该员工不参与值周或是兼职/已离职。':'设置失败：该员工没有此角色或已离职。');return;
       }
-      if(cur[other]===id){
+      if(role!=='weekly'&&cur[other]===id){
         delete cur[other];
         note='总监考和主考官不能是同一人，'+(other==='chief'?'总监考':'主考官')+'已恢复默认。';
       }
@@ -1385,14 +1400,14 @@ function App(){
     if(Object.keys(cur).length)data.duty[date]=cur;else delete data.duty[date];
     // distinctness: if this pick leaves no possible counterpart, reject
     const d=computeDuties(data).duties.get(date);
-    if(id!=null&&d&&d.chiefId!=null&&d.chiefId===d.mainId){
+    if(role!=='weekly'&&id!=null&&d&&d.chiefId!=null&&d.chiefId===d.mainId){
       delete data.duty[date];
       setAutomsg('设置失败：总监考和主考官不能是同一人，且没有其他人可担任另一职务。');
       save();bump();return;
     }
     setDayMenu(null);
     const p2=id!=null?data.staff.find(x=>x.id===id):null;
-    setAutomsg(note||('已设置 '+date+' 的'+(role==='chief'?'总监考':'主考官')+'为 '+(p2?p2.name:'')+'（已排入当天）。'));
+    setAutomsg(note||('已设置 '+date+' 的'+label+'为 '+(p2?p2.name:'')+'（已排入当天）。'));
     save();bump();
   };
   const openColorPop=p=>e=>{
@@ -1412,6 +1427,11 @@ function App(){
     if(roles.has(role))roles.delete(role);else roles.add(role);
     if(roles.size)p.roles=ROLES.map(r=>r.id).filter(id=>roles.has(id));
     else delete p.roles;
+    save();bump();
+  };
+  const toggleWeeklyDuty=p=>{
+    if(p.part)return;
+    if(p.weeklyDuty===false)delete p.weeklyDuty;else p.weeklyDuty=false;
     save();bump();
   };
   const add=()=>{
@@ -1489,7 +1509,7 @@ function App(){
     runAutoSchedule();
   };
   const runAutoSchedule=()=>{
-    const prefs=expectedMainPrefs(data,year,month);
+    const prefs=expectedDutyPrefs(data,year,month);
     const res=autoScheduleMonth(data.staff,year,month,data.rest||{},data.plan||{},prefs);
     backupRef.current={};backupDutyRef.current={};
     data.duty=data.duty||{};
@@ -1509,7 +1529,7 @@ function App(){
     setUndoLabel('撤销一键排班');setUndoVisible(true);
     let text='已按规则排班：全职每人 '+res.workTarget+' 天（本月法定工作日 '+res.target+' 天），休息尽量连休，非休考日每天 '+res.headMin+'–'+res.headMax+' 人';
     text+='；兼职原有排班保持不变'+(res.partKept?'（'+res.partKept+' 人次）':'');
-    text+='。主考官按五天轮换（接续历史），总监考按左侧顺序；本月手动职务设置已清除。';
+    text+='。主考官和值周同事各按五天轮换（接续历史，任期连上），总监考按左侧顺序；本月手动职务设置已清除。';
     if(res.partRestWarn&&res.partRestWarn.length)
       text+='注意：'+res.partRestWarn.map(d=>d.slice(5)).join('、')+' 是休考日但有兼职排班，已按原样保留，请确认。';
     if(res.shortfall>0)text+='注意：休考日太多，全职最多只能排 '+res.workTarget+' 天，差法定 '+res.shortfall+' 天。';
@@ -1518,7 +1538,7 @@ function App(){
         +res.itWeekendRest.map(x=>x.name+' 在 '+x.dates.map(d=>d.slice(5)).join('、')).join('；')
         +' 周末休息了（已尽量排满周末）。';
     if(res.forcedMissed&&res.forcedMissed.length)
-      text+='注意：主考官任期本应连上，但有 '+res.forcedMissed.length+' 天没能排上（'
+      text+='注意：主考官/值周任期本应连上，但有 '+res.forcedMissed.length+' 天没能排上（'
         +res.forcedMissed.slice(0,6).map(x=>x.name+' '+x.date.slice(5)).join('；')
         +'），可能是法定天数不够或角色太少，请检查。';
     if(res.unmet.length){
@@ -1553,7 +1573,8 @@ function App(){
     const y=year,m=month,pre=prefix(),week='日一二三四五六';
     const len=new Date(y,m,0).getDate(),lead=(new Date(y,m-1,1).getDay()+6)%7;
     const byId=new Map(data.staff.map(p=>[p.id,p.name+(p.part?'（兼）':'')]));
-    const names=d=>sortedIds(data.plan[pre+pad(d)]||[]).map(i=>byId.get(i)).filter(Boolean);
+    const names=d=>{const du=wbDuties.get(pre+pad(d));
+      return sortedIds(data.plan[pre+pad(d)]||[]).map(i=>byId.get(i)?byId.get(i)+(du&&du.weeklyId===i?'（值）':''):null).filter(Boolean)};
     const wbDuties=computeDuties(data).duties;
     const dutyLine=d=>{const date=pre+pad(d);
       if(data.rest&&data.rest[date])return'';
@@ -1570,7 +1591,8 @@ function App(){
     const days=Array.from({length:len},(_,i)=>i+1);
     const table=[['姓名','类型',...days.map(d=>d+'日('+week[new Date(y,m-1,d).getDay()]+')'),'合计']];
     for(const p of data.staff.filter(p=>!p.left||Object.entries(data.plan).some(([d,a])=>d.startsWith(pre)&&a.includes(p.id))).sort((a,b)=>!!a.part-!!b.part)){
-      const marks=days.map(d=>(data.plan[pre+pad(d)]||[]).includes(p.id)?'班':'');
+      const marks=days.map(d=>{const du=wbDuties.get(pre+pad(d));
+        return du&&du.weeklyId===p.id?'值':(data.plan[pre+pad(d)]||[]).includes(p.id)?'班':''});
       table.push([p.name,p.part?'兼职':'全职',...marks,marks.filter(Boolean).length]);
     }
     table.push(['当天人数','',...days.map(d=>names(d).length)]);
@@ -1580,6 +1602,7 @@ function App(){
       return id!=null&&byId.get(id)?byId.get(id):''};
     table.push(['总监考','',...days.map(d=>dutyName(d,'chiefId'))]);
     table.push(['主考官','',...days.map(d=>dutyName(d,'mainId'))]);
+    table.push(['值周','',...days.map(d=>dutyName(d,'weeklyId'))]);
     const wb=XLSX.utils.book_new(),a=XLSX.utils.aoa_to_sheet(cal),b=XLSX.utils.aoa_to_sheet(table);
     a['!cols']=Array(7).fill({wch:16});
     a['!merges']=[{s:{r:0,c:0},e:{r:0,c:6}}];
@@ -1624,8 +1647,9 @@ function App(){
       const d=i-lead+1;
       if(d<1||d>len){cells.push(null);continue}
       const date=pre+pad(d);
+      const du0=imgDuties.get(date);
       const people=sortedIds(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean)
-        .map(p=>({p,lines:wrapName(p.name)}));
+        .map(p=>({p,lines:wrapName(p.name),weekly:!!(du0&&du0.weeklyId===p.id&&!(data.rest&&data.rest[date]))}));
       // Pair tags two per row; each pair row is as tall as its taller tag.
       let tagsH=0;
       for(let k=0;k<people.length;k+=2)
@@ -1666,12 +1690,14 @@ function App(){
       for(let k=0;k<people.length;k+=2){
         const pair=people.slice(k,k+2);
         const rowH=Math.max(...pair.map(t=>t.lines.length*lineH+pillPadY*2));
-        pair.forEach(({p,lines},col)=>{
+        pair.forEach(({p,lines,weekly},col)=>{
           const pillH=lines.length*lineH+pillPadY*2,tx=x+6+col*(tagW+pillGap);
           g.fillStyle=p.color?mixWhite(p.color,.48):'hsl('+(p.h||0)+' 65% 82%)';
           g.beginPath();g.roundRect(tx,ty,tagW,pillH,5);g.fill();
           g.fillStyle='#14201f';
           lines.forEach((line,j)=>g.fillText(line,tx+6,ty+pillPadY+tagFont+j*lineH));
+          if(weekly){g.fillStyle='#0f766e';g.font='bold 12px sans-serif';g.textAlign='right';
+            g.fillText('值',tx+tagW-4,ty+pillPadY+12);g.textAlign='left';g.font=tagFont+'px sans-serif'}
         });
         ty+=rowH+pillGap;
       }
@@ -1717,7 +1743,7 @@ function App(){
         if(sel===p.id)setSel(null);
         save();bump();
       })}
-      ${roleNames(p).length>0&&html`<span className="roleline">${roleNames(p).join(' · ')}</span>`}
+      ${!p.part&&html`<span className="roleline">${[...roleNames(p),p.weeklyDuty===false?'不值周':'值周'].join(' · ')}</span>`}
       ${gap>=7&&html`<span className="gap-hint">连续${gap}天未排</span>`}
     </div>`;
   };
@@ -1766,7 +1792,7 @@ function App(){
           style=${tagStyle(p)} title=${[roles.join(' · '),st>6?'已连上'+st+'天':''].filter(Boolean).join('，')||undefined}
           onPointerDown=${restView?undefined:startDrag(p,date)}
           onContextMenu=${restView?undefined:openColorPop(p)}>
-          <span>${p.name}</span>
+          <span>${p.name}${!isRest&&!restingIds&&dutyMap.get(date)&&dutyMap.get(date).weeklyId===id?html`<span className="weekmark" title="值周">值</span>`:''}</span>
           ${!READONLY&&!restView&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
         </div>`;
       })}
@@ -1810,7 +1836,7 @@ function App(){
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
       <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} onClick=${autoSchedule}>${copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官按五天轮换（接续历史排班）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周在名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
@@ -1892,13 +1918,19 @@ function App(){
         style=${{left:colorPop.x+'px',top:colorPop.y+'px'}}>
         <h3>${p.name}</h3>
         ${p.part
-          ?html`<p className="poplabel">兼职无角色</p>`
+          ?html`<p className="poplabel">兼职无角色，不参与值周</p>`
           :html`<p className="poplabel">角色（可多选）</p>
         <div className="roles">
           ${ROLES.map(r=>html`<label key=${r.id} className=${'rolechk'+(hasRole(p,r.id)?' on':'')}>
             <input type="checkbox" checked=${hasRole(p,r.id)}
               onChange=${()=>toggleRole(p,r.id)} />${r.label}
           </label>`)}
+        </div>
+        <div className="roles">
+          <label className=${'rolechk'+(p.weeklyDuty!==false?' on':'')}>
+            <input type="checkbox" checked=${p.weeklyDuty!==false}
+              onChange=${()=>toggleWeeklyDuty(p)} />参与值周
+          </label>
         </div>`}
         <p className="poplabel">颜色</p>
         <div className="cgrid">
@@ -1923,7 +1955,7 @@ function App(){
       const duty=dutyMap.get(date);
       const nm=id=>id!=null&&byId.get(id)?byId.get(id).name:'无';
       const pick=dayMenu.pick;
-      const qualified=role=>data.staff.filter(p=>hasRole(p,role)&&dutyEligible(p,date));
+      const qualified=role=>data.staff.filter(p=>(role==='weekly'?(!p.part&&p.weeklyDuty!==false):hasRole(p,role))&&dutyEligible(p,date));
       const dutyBtn=(role,label,curId,ov)=>html`<button type="button"
         onClick=${()=>setDayMenu({...dayMenu,pick:pick===role?null:role})}>
         设置${label}（当前：${nm(curId)}${ov?'，手动':''}）${pick===role?' ▾':' ▸'}</button>
@@ -1931,7 +1963,7 @@ function App(){
           ${qualified(role).length?qualified(role).map(p=>html`<button type="button" key=${p.id}
             className=${curId===p.id?'on':''}
             onClick=${()=>setDuty(date,role,p.id)}>${curId===p.id?'✓ ':''}${p.name}</button>`)
-            :html`<p className="menunote">还没有设置${label}角色的全职（右键名字设置角色）。</p>`}
+            :html`<p className="menunote">${role==='weekly'?'还没有参与值周的全职（右键名字勾选参与值周）。':'还没有设置'+label+'角色的全职（右键名字设置角色）。'}</p>`}
           ${ov&&html`<button type="button" onClick=${()=>setDuty(date,role,null)}>恢复默认${label}</button>`}
         </div>`}`;
       return html`<div className="daymenu" ref=${dayMenuRef} role="menu" aria-label="日期菜单"
@@ -1942,10 +1974,11 @@ function App(){
           onClick=${()=>pasteDay(date)}>粘贴安排${clipboard?'（来自 '+clipboard.date.slice(5)+'，'+clipboard.ids.length+'人）':''}</button>
         ${isRest&&clipboard&&html`<p className="menunote">休考日不能粘贴，先取消休考再粘贴。</p>`}
         ${isRest
-          ?html`<p className="menunote">休考日无总监考/主考官。</p>`
+          ?html`<p className="menunote">休考日无总监考/主考官/值周。</p>`
           :html`<div className="pickhead">当天职务</div>
             ${dutyBtn('chief','总监考',duty?duty.chiefId:null,duty&&duty.chiefOv)}
-            ${dutyBtn('main','主考官',duty?duty.mainId:null,duty&&duty.mainOv)}`}
+            ${dutyBtn('main','主考官',duty?duty.mainId:null,duty&&duty.mainOv)}
+            ${dutyBtn('weekly','值周同事',duty?duty.weeklyId:null,duty&&duty.weeklyOv)}`}
       </div>`})()}
     ${restGate&&!READONLY&&html`<div className="tutoverlay" role="dialog" aria-modal="true" aria-label="先标注休考日">
       <div className="tutcard">
