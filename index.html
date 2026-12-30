@@ -1097,6 +1097,7 @@ function App(){
   const [armed,setArmed]=useState(false);
   const [copyArmed,setCopyArmed]=useState(null);
   const [sureId,setSureId]=useState(null);
+  const [delLeftId,setDelLeftId]=useState(null);
   const [name,setName]=useState('');
   const [kind,setKind]=useState('');
   const [copymsg,setCopymsg]=useState('');
@@ -1153,6 +1154,7 @@ function App(){
   const syncRef=useRef({sha:null,ready:false,pending:false,writing:false,timer:null});
   const backupRef=useRef(null);
   const backupDutyRef=useRef(null);
+  const backupStaffRef=useRef(null);
   const dragRef=useRef(null);
   const skipRef=useRef(false);
   const mainRef=useRef(null);
@@ -1277,7 +1279,7 @@ function App(){
     if(side==='cloud'&&c.cloud){
       dataRef.current=c.cloud;cache(c.cloudAt||Date.now());
       s.sha=c.sha;s.ready=true;write(META,{sha:s.sha,pending:false});
-      backupRef.current=null;setUndoVisible(false);bump();
+      backupRef.current=null;backupStaffRef.current=null;setUndoVisible(false);bump();
       status('已下载云端存档并同步');
       return;
     }
@@ -1400,7 +1402,7 @@ function App(){
   };
   const pasteDay=date=>{
     if(!clipboard||(data.rest&&data.rest[date]))return;
-    backupRef.current={[date]:[...(data.plan[date]||[])]};
+    backupRef.current={[date]:[...(data.plan[date]||[])]};backupStaffRef.current=null;
     backupDutyRef.current={[date]:data.duty&&data.duty[date]?{...data.duty[date]}:null};
     data.plan[date]=[];
     let n=0;for(const id of clipboard.ids)if(assign(date,id))n++;
@@ -1494,7 +1496,7 @@ function App(){
   };
   const clearMonth=()=>{
     if(!armed){setArmed(true);setCopyArmed(null);return}
-    backupRef.current={};backupDutyRef.current={};
+    backupRef.current={};backupDutyRef.current={};backupStaffRef.current=null;
     data.duty=data.duty||{};
     const daysInMonth=new Date(year,month,0).getDate();
     for(let d=1;d<=daysInMonth;d++){
@@ -1527,7 +1529,7 @@ function App(){
     const srcDuty=Array.from({length:7},(_,i)=>{const v=data.duty&&data.duty[key(plus(src,i))];return v?{...v}:null});
     if(!source.some(a=>a.length))return setCopymsg('来源那一周还没有排班。');
     if(!targets.length)return setCopymsg('这是本月最后一周，后面没有可铺的日期。');
-    backupRef.current={};backupDutyRef.current={};
+    backupRef.current={};backupDutyRef.current={};backupStaffRef.current=null;
     data.duty=data.duty||{};
     for(const [date,i] of targets){
       backupRef.current[date]=[...(data.plan[date]||[])];
@@ -1558,7 +1560,34 @@ function App(){
     document.addEventListener('pointerdown',onDown);
     return ()=>document.removeEventListener('pointerdown',onDown);
   },[copyArmed,armed]);
+  const deleteDeparted=p=>{
+    if(delLeftId!==p.id){setDelLeftId(p.id);
+      setMsg('永久删除「'+p.name+'」及其全部排班记录？再点一次「确认删除」。');return}
+    setDelLeftId(null);
+    backupRef.current={};backupDutyRef.current={};
+    backupStaffRef.current=JSON.parse(JSON.stringify(data.staff));
+    data.duty=data.duty||{};
+    for(const date of Object.keys(data.plan)){
+      if(!(data.plan[date]||[]).includes(p.id))continue;
+      backupRef.current[date]=[...data.plan[date]];
+      data.plan[date]=data.plan[date].filter(id=>id!==p.id);
+      if(!data.plan[date].length)delete data.plan[date];
+    }
+    for(const date of Object.keys(data.duty)){
+      const v=data.duty[date];
+      if(!v||![v.chief,v.main,v.weekly].includes(p.id))continue;
+      backupDutyRef.current[date]={...v};
+      for(const role of ['chief','main','weekly'])if(v[role]===p.id)delete v[role];
+      if(!Object.keys(v).length)delete data.duty[date];
+    }
+    data.staff=data.staff.filter(s=>s.id!==p.id);
+    if(sel===p.id)setSel(null);
+    setUndoLabel('撤销删除员工');setUndoVisible(true);
+    setMsg('已永久删除「'+p.name+'」及其排班记录，可撤销。');
+    save();bump();
+  };
   const undo=()=>{Object.assign(data.plan,backupRef.current);backupRef.current=null;
+    if(backupStaffRef.current){data.staff=backupStaffRef.current;backupStaffRef.current=null}
     if(backupDutyRef.current){data.duty=data.duty||{};
       for(const[date,v]of Object.entries(backupDutyRef.current))
         if(v)data.duty[date]=v;else delete data.duty[date];
@@ -1573,7 +1602,7 @@ function App(){
   const runAutoSchedule=()=>{
     const prefs=expectedDutyPrefs(data,year,month);
     const res=autoScheduleMonth(data.staff,year,month,data.rest||{},data.plan||{},prefs);
-    backupRef.current={};backupDutyRef.current={};
+    backupRef.current={};backupDutyRef.current={};backupStaffRef.current=null;
     data.duty=data.duty||{};
     const daysInMonth=new Date(year,month,0).getDate();
     const partIdSet=new Set(data.staff.filter(p=>p.part).map(p=>p.id));
@@ -1942,7 +1971,9 @@ function App(){
         <div>
           ${data.staff.filter(p=>p.left).map(p=>html`<div className="person" key=${p.id}>
             <span>${p.name}</span><span className="n">${p.left} 离职</span>
-            <${Button} type="button" size="sm" onClick=${()=>{delete p.left;save();bump()}}>恢复</${Button}>
+            <${Button} type="button" size="sm" onClick=${()=>{delete p.left;setDelLeftId(null);save();bump()}}>恢复</${Button}>
+            <${Button} type="button" size="sm" destructive=${delLeftId===p.id}
+              title="永久删除该员工及其排班记录" onClick=${()=>deleteDeparted(p)}>${delLeftId===p.id?'确认删除':'删除'}</${Button}>
           </div>`)}
         </div>
       </details>
