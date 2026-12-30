@@ -121,7 +121,7 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 .ymwrap{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .ymwrap h1{flex:none}
 .panel .viewbtn{margin-left:auto;flex:none}
-.ymwrap.ro .viewbtn{margin-left:0}
+.ymwrap.ro .viewbtn{margin-left:auto}
 .panel .viewbtn.on{background:var(--acc);color:#fff;border-color:transparent;font-weight:700}
 .mainpanel.restview .day:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
 .mainpanel.restview .day.today:hover{box-shadow:inset 0 0 0 2px var(--acc)}
@@ -180,7 +180,7 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
   .calwrap{overflow:visible}
   /* title + weekday header stick together: title bar 46px tall at top:12, week directly below at top:58.
      Visual treatment (tinted glass, faded lower edge) is at the end of this stylesheet. */
-  .ymwrap{display:block;position:sticky;top:12px;z-index:7;height:46px;margin-bottom:0;padding:2px 0 10px}
+  .ymwrap{display:flex;align-items:center;position:sticky;top:12px;z-index:7;height:46px;margin-bottom:0;padding:2px 0 10px}
   .calwrap .week{position:sticky;top:58px;z-index:6}
 }
 .panel button.copybtn.armed{border-color:var(--acc)!important;color:var(--acc)!important}
@@ -320,7 +320,6 @@ border:1px solid color-mix(in srgb,#fff 45%,transparent);background:color-mix(in
 
 /* staff roles + auto schedule */
 .roleline{flex-basis:100%;font-size:10.5px;line-height:1.3;color:var(--mute);padding-left:10px;margin-top:-1px;white-space:nowrap}
-.rolemark{font-size:9px;font-weight:700;border:1px solid rgba(20,32,31,.45);border-radius:999px;padding:0 3px;margin-left:2px;line-height:1.6;flex:none}
 .colorpop{width:216px}
 .colorpop .poplabel{font-size:11px;color:var(--mute);margin:0 0 6px}
 .colorpop .roles{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
@@ -437,6 +436,16 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
   const mainFull=full.map((p,f)=>hasRole(p,'main')?f:-1).filter(f=>f>=0);
   const isChief=full.map(p=>hasRole(p,'chief')),isMain=full.map(p=>hasRole(p,'main'));
   const meanHead=coverDays.length?F*workTarget/coverDays.length:0;
+  // Mon-Sun weeks (cover days only) for 主考官 continuity: within a week
+  // the main-examiner duty should stay with one person as much as possible.
+  const coverWeeks=[];
+  {const byWeek=new Map();
+   for(const d of coverDays){
+     const ws=d-((dows[d]+6)%7);
+     if(!byWeek.has(ws))byWeek.set(ws,[]);
+     byWeek.get(ws).push(d);
+   }
+   for(const days of byWeek.values())if(days.length>1)coverWeeks.push(days);}
   const personCost=row=>{
     let cost=0,run=0,restRun=0,weekendWork=0;
     const flushRest=()=>{
@@ -526,6 +535,21 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
       chiefOnArr[d]=chiefOn;mainOnArr[d]=mainOn;
     }
     for(let f=0;f<F;f++)cost+=personCost(work[f]);
+    // Weekly 主考官 continuity: penalize cover days in a week that the
+    // week's most-present main holder does not cover (someone else must
+    // take the duty those days). A holder who is the day's only chief
+    // AND only main cannot take the main duty that day, so it does not
+    // count toward their coverage. Weight sits below coverage/evenness
+    // but above rest-shape preferences.
+    if(mainFull.length>1)for(const days of coverWeeks){
+      let best=0;
+      for(const f of mainFull){
+        let c=0;
+        for(const d of days)if(work[f][d]&&!(isChief[f]&&chiefOnArr[d]===1&&mainOnArr[d]===1))c++;
+        if(c>best)best=c;
+      }
+      cost+=(days.length-best)*90;
+    }
     for(const [holders,onArr] of[[chiefFull,chiefOnArr],[mainFull,mainOnArr]]){
       if(holders.length<2)continue;
       const credits=holders.map(f=>{
@@ -1432,13 +1456,11 @@ function App(){
         const p=byId.get(id);if(!p)return null;
         const st=restingIds?0:streakEnd(date,id);
         const roles=roleNames(p);
-        const topRole=ROLES.find(r=>hasRole(p,r.id)); // 徽标只显示最高优先级：总监考>主考官>IT
         return html`<div className=${'tag'+(p.part?' part':'')+(st>6?' streak':'')+tagCls(p)} key=${id}
           style=${tagStyle(p)} title=${[roles.join(' · '),st>6?'已连上'+st+'天':''].filter(Boolean).join('，')||undefined}
           onPointerDown=${restView?undefined:startDrag(p,date)}
           onContextMenu=${restView?undefined:openColorPop(p)}>
           <span>${p.name}</span>
-          ${topRole&&html`<span className="rolemark">${topRole.short}</span>`}
           ${!READONLY&&!restView&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
         </div>`;
       })}
@@ -1482,7 +1504,7 @@ function App(){
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
       <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} onClick=${autoSchedule}>${copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人）；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人），一周的主考官尽量同一人；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
