@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>排班日历</title>
 <style>
-:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#a8d8cf 0%,#cfe8dd 35%,#f3e9d2 70%,#f6d9c8 100%);--grad-dark:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)}
+:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}
 *{box-sizing:border-box;margin:0}
@@ -174,6 +174,17 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
   .ymwrap{position:sticky;top:12px;z-index:6}
 }
 .panel button.copybtn.armed{border-color:var(--acc)!important;color:var(--acc)!important}
+/* staff reorder drop indicator */
+.person.drop-before{box-shadow:0 -2.5px 0 var(--acc);border-radius:4px}
+.person.drop-after{box-shadow:0 2.5px 0 var(--acc);border-radius:4px}
+.person.drag-src{filter:opacity(.45)}
+/* title top margin equals left margin (panel padding) */
+.panel button.titlebtn{padding-top:0}
+/* glass contrast */
+.day{background:color-mix(in srgb,var(--card) 55%,transparent);
+  border:1px solid color-mix(in srgb,var(--ink) 16%,transparent)}
+.calwrap{border-color:color-mix(in srgb,var(--ink) 14%,transparent)}
+.calwrap .week{background:color-mix(in srgb,var(--card) 55%,transparent);color:var(--ink);font-weight:600}
 </style>
 <script type="importmap">
 {"imports":{
@@ -224,27 +235,27 @@ const decode=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,''
 const THEME_KEY='paiban-theme';
 const THEMES=[
  {id:'teal',name:'青绿',accLight:'#0f766e',accDark:'#2dd4bf',sw:'#14b8a6',
-  gradLight:'linear-gradient(135deg,#a8d8cf 0%,#cfe8dd 35%,#f3e9d2 70%,#f6d9c8 100%)',
-  gradDark:'linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)'},
+  gradLight:'linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%)',
+  gradDark:'linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)'},
  {id:'blue',name:'蓝',accLight:'#2563eb',accDark:'#60a5fa',sw:'#3b82f6',
-  gradLight:'linear-gradient(135deg,#a9c8f5 0%,#cfe2fb 35%,#e3ecf7 70%,#f3e2d8 100%)',
-  gradDark:'linear-gradient(135deg,#0a1a33 0%,#12294d 40%,#1d2440 75%,#2c2030 100%)'},
+  gradLight:'linear-gradient(135deg,#c3d6f2 0%,#dbe7f7 40%,#e8edf2 75%,#eef0f2 100%)',
+  gradDark:'linear-gradient(135deg,#101c2c 0%,#16263c 45%,#1b2733 80%,#1e2930 100%)'},
  {id:'purple',name:'紫',accLight:'#7c3aed',accDark:'#a78bfa',sw:'#8b5cf6',
-  gradLight:'linear-gradient(135deg,#c9b8f5 0%,#e2d7fb 35%,#f3e2ee 70%,#f8dcc8 100%)',
-  gradDark:'linear-gradient(135deg,#1c1033 0%,#2a1a4d 40%,#33203f 75%,#33202a 100%)'},
+  gradLight:'linear-gradient(135deg,#d3c8f0 0%,#e4ddf5 40%,#ede9f0 75%,#f0eeec 100%)',
+  gradDark:'linear-gradient(135deg,#1a1626 0%,#241d38 45%,#28222e 80%,#2a262c 100%)'},
  {id:'pink',name:'粉',accLight:'#db2777',accDark:'#f472b6',sw:'#ec4899',
-  gradLight:'linear-gradient(135deg,#f5b8d0 0%,#fad7e6 35%,#fdeeda 70%,#f6d9c8 100%)',
-  gradDark:'linear-gradient(135deg,#33101f 0%,#4d1a30 40%,#3a2038 75%,#2c2030 100%)'},
+  gradLight:'linear-gradient(135deg,#f0c9da 0%,#f6dde8 40%,#f3ecec 75%,#f2efec 100%)',
+  gradDark:'linear-gradient(135deg,#26161e 0%,#36202c 45%,#2e222c 80%,#2c262a 100%)'},
  {id:'orange',name:'橙',accLight:'#ea580c',accDark:'#fb923c',sw:'#f97316',
-  gradLight:'linear-gradient(135deg,#f8cfa8 0%,#fbe3c8 35%,#f3ecd2 70%,#d8ecd9 100%)',
-  gradDark:'linear-gradient(135deg,#331a08 0%,#4d2a12 40%,#3a2a20 75%,#20302a 100%)'},
+  gradLight:'linear-gradient(135deg,#f2d7bc 0%,#f6e6d2 40%,#f1eee4 75%,#eef0ea 100%)',
+  gradDark:'linear-gradient(135deg,#261a10 0%,#38261a 45%,#2e2822 80%,#282a26 100%)'},
  {id:'gray',name:'灰',accLight:'#4b5563',accDark:'#9ca3af',sw:'#6b7280',
-  gradLight:'linear-gradient(135deg,#c3cbd1 0%,#dde3e7 35%,#eceae4 70%,#e3dcd2 100%)',
-  gradDark:'linear-gradient(135deg,#14181c 0%,#1f262c 40%,#26242e 75%,#2a2422 100%)'},
+  gradLight:'linear-gradient(135deg,#ccd3d8 0%,#e0e5e8 40%,#ebecea 75%,#efefed 100%)',
+  gradDark:'linear-gradient(135deg,#171b1f 0%,#21282d 45%,#24282c 80%,#272a2c 100%)'},
 ];
 const customTheme=c=>({id:'custom',name:'自定义',accLight:c,accDark:c,sw:c,
-  gradLight:'linear-gradient(135deg,color-mix(in srgb,'+c+' 45%,#fff) 0%,color-mix(in srgb,'+c+' 22%,#fff) 40%,#f3e9d2 75%,color-mix(in srgb,'+c+' 28%,#f6d9c8) 100%)',
-  gradDark:'linear-gradient(135deg,color-mix(in srgb,'+c+' 30%,#000) 0%,color-mix(in srgb,'+c+' 18%,#0c0c14) 45%,#241f30 78%,#2c2028 100%)'});
+  gradLight:'linear-gradient(135deg,color-mix(in srgb,'+c+' 26%,#fff) 0%,color-mix(in srgb,'+c+' 13%,#fff) 42%,#eef0ec 78%,color-mix(in srgb,'+c+' 10%,#f2f2ee) 100%)',
+  gradDark:'linear-gradient(135deg,color-mix(in srgb,'+c+' 20%,#101216) 0%,color-mix(in srgb,'+c+' 11%,#14161c) 48%,#20242a 80%,#232629 100%)'});
 function applyTheme(t){
   const r=document.documentElement.style;
   r.setProperty('--acc-light',t.accLight);r.setProperty('--acc-dark',t.accDark);
@@ -287,7 +298,10 @@ function App(){
   const [ymOpen,setYmOpen]=useState(false);
   const [pickYear,setPickYear]=useState(now.getFullYear());
   const ymRef=useRef(null);
-  const [theme,setTheme]=useState(()=>read(THEME_KEY)||THEMES[0]);
+  const [theme,setTheme]=useState(()=>{const t=read(THEME_KEY);if(!t)return THEMES[0];
+    const preset=THEMES.find(x=>x.id===t.id);if(preset)return preset;
+    return t.id==='custom'&&t.accLight?customTheme(t.accLight):t});
+  useEffect(()=>{applyTheme(theme)},[]);
   const pickTheme=t=>{setTheme(t);applyTheme(t)};
   const syncRef=useRef({sha:null,ready:false,pending:false,writing:false,timer:null});
   const backupRef=useRef(null);
@@ -305,6 +319,19 @@ function App(){
     const a=d.plan[date]||(d.plan[date]=[]);if(!a.includes(id))a.push(id);return true;
   };
   const unassign=(date,id)=>{const d=dataRef.current;d.plan[date]=(d.plan[date]||[]).filter(i=>i!==id)};
+  const reorder=(id,targetId,before)=>{
+    const a=dataRef.current.staff,from=a.findIndex(s=>s.id===id);
+    if(from<0)return false;
+    const [p]=a.splice(from,1);
+    let to=a.findIndex(s=>s.id===targetId);
+    if(to<0){a.splice(from,0,p);return false}
+    if(!before)to++;
+    a.splice(to,0,p);return true;
+  };
+  const sortedIds=ids=>{
+    const o=new Map(dataRef.current.staff.map((p,i)=>[p.id,i]));
+    return [...ids].sort((a,b)=>(o.get(a)??1e9)-(o.get(b)??1e9));
+  };
   const streakEnd=(date,id)=>{let n=0,d=new Date(date+'T00:00');while((dataRef.current.plan[key(d)]||[]).includes(id)){n++;d.setDate(d.getDate()-1)}return n};
 
   const pushRef=useRef(null);
@@ -365,16 +392,30 @@ function App(){
   // drag and drop (pointer based, same as vanilla)
   useEffect(()=>{
     const cellAt=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-date]');
-    const unmark=()=>document.querySelectorAll('.over').forEach(c=>c.classList.remove('over'));
+    const unmark=()=>document.querySelectorAll('.over,.drop-before,.drop-after')
+      .forEach(c=>c.classList.remove('over','drop-before','drop-after'));
+    const dropPos=(e,drag)=>{
+      if(drag.from)return null;
+      const row=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-staff-id]');
+      if(!row)return null;
+      const id=+row.dataset.staffId;
+      if(id===drag.id||row.dataset.part!==String(drag.part))return null;
+      const r=row.getBoundingClientRect(),cy=r.top+r.height/2;
+      const before=Math.abs(e.clientY-cy)>r.height/2?e.clientY<cy:e.clientX<r.left+r.width/2;
+      return {row,id,before};
+    };
     const move=e=>{
       const drag=dragRef.current;if(!drag)return;
       if(!drag.ghost){
         if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
         const g=document.createElement('div');g.className='tag ghost';g.textContent=drag.name;
         g.style.setProperty('--h',drag.h);document.body.append(g);drag.ghost=g;
+        drag.srcEl?.classList.add('drag-src');
       }
       drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px';
       unmark();cellAt(e)?.classList.add('over');
+      const dp=dropPos(e,drag);
+      if(dp)dp.row.classList.add(dp.before?'drop-before':'drop-after');
       const main=mainRef.current;if(!main)return;
       const box=main.getBoundingClientRect();
       if(e.clientX>box.right-30)main.scrollLeft+=14;else if(e.clientX<box.left+30&&e.clientX>=box.left)main.scrollLeft-=14;
@@ -386,8 +427,13 @@ function App(){
       if(!d.ghost)return;
       d.ghost.remove();
       skipRef.current=true;setTimeout(()=>skipRef.current=false,0);
+      d.srcEl?.classList.remove('drag-src');
       const c=e.type==='pointerup'&&cellAt(e);
       if(c){if(assign(c.dataset.date,d.id)){if(d.from&&d.from!==c.dataset.date)unassign(d.from,d.id);save();bump()}}
+      else if(e.type==='pointerup'){
+        const dp=dropPos(e,d);
+        if(dp&&reorder(d.id,dp.id,dp.before)){save();bump()}
+      }
     };
     addEventListener('pointermove',move);
     addEventListener('pointerup',end);addEventListener('pointercancel',end);
@@ -479,7 +525,7 @@ function App(){
     const y=year,m=month,pre=prefix(),week='日一二三四五六';
     const len=new Date(y,m,0).getDate(),lead=(new Date(y,m-1,1).getDay()+6)%7;
     const byId=new Map(data.staff.map(p=>[p.id,p.name+(p.part?'（兼）':'')]));
-    const names=d=>(data.plan[pre+pad(d)]||[]).map(i=>byId.get(i)).filter(Boolean);
+    const names=d=>sortedIds(data.plan[pre+pad(d)]||[]).map(i=>byId.get(i)).filter(Boolean);
     const cal=[[y+'年'+m+'月排班表'],['周一','周二','周三','周四','周五','周六','周日']];
     for(let i=0;i<Math.ceil((lead+len)/7)*7;i+=7){
       const week7=Array.from({length:7},(_,k)=>{const d=i+k-lead+1;if(d<1||d>len)return[];const n=names(d);return[d+'日'+(n.length?'（'+n.length+'人）':''),...n]});
@@ -534,7 +580,7 @@ function App(){
       const hol=holidayOf(date);
       if(hol){g.fillStyle='#c0392b';g.font='16px sans-serif';g.fillText(hol,x+44,yy+26)}
       if(isRest){g.fillStyle='#667b77';g.font='bold 18px sans-serif';g.textAlign='right';g.fillText('休',x+cw-8,yy+26);g.textAlign='left'}
-      const names=(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean);
+      const names=sortedIds(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean);
       g.font='17px sans-serif';
       names.slice(0,3).forEach((p,j)=>{
         g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
@@ -551,7 +597,7 @@ function App(){
   const pre=prefix();
   const startDrag=(p,from)=>e=>{
     if(e.button)return;
-    dragRef.current={id:p.id,from,x:e.clientX,y:e.clientY,ghost:null,name:p.name,h:p.h};
+    dragRef.current={id:p.id,from,part:!!p.part,srcEl:from?null:e.currentTarget.closest('.person'),x:e.clientX,y:e.clientY,ghost:null,name:p.name,h:p.h};
   };
   const xBtn=(label,fn)=>html`<button className="x" aria-label=${label}
     onPointerDown=${e=>e.stopPropagation()}
@@ -561,7 +607,7 @@ function App(){
     const n=Object.entries(data.plan).filter(([d,a])=>d.startsWith(pre)&&a.includes(p.id)).length;
     const has=Object.values(data.plan).some(a=>a.includes(p.id));
     const sure=sureId===p.id;
-    return html`<div className="person" key=${p.id}>
+    return html`<div className="person" key=${p.id} data-staff-id=${p.id} data-part=${String(!!p.part)}>
       <button type="button" className=${'tag'+(p.part?' part':'')+(sel===p.id?' sel':'')}
         style=${{'--h':p.h}} onPointerDown=${startDrag(p)}
         onClick=${()=>{if(skipRef.current)return;setSel(sel===p.id?null:p.id)}}>
@@ -599,7 +645,7 @@ function App(){
           ${isRest?'休':'标休'}
         </button>
       </div>
-      ${(data.plan[date]||[]).map(id=>{
+      ${sortedIds(data.plan[date]||[]).map(id=>{
         const p=byId.get(id);if(!p)return null;
         const st=streakEnd(date,id);
         return html`<div className=${'tag'+(p.part?' part':'')+(st>6?' streak':'')} key=${id}
@@ -634,7 +680,7 @@ function App(){
           onKeyDown=${e=>{if(e.key==='Enter'&&!e.isComposing)add()}} />
         <${Button} type="button" onClick=${add}>添加</${Button}>
       </div>
-      <p className="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。</p>
+      <p className="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。左侧名单里上下拖动可调整员工顺序，日历和导出会自动按这个顺序排。</p>
       <div className="row btnrow">
         <${Button} type="button" onClick=${exportExcel}>导出 Excel</${Button}>
         <${Button} type="button" onClick=${exportImg}>导出图片</${Button}>
