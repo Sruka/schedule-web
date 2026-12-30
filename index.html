@@ -70,7 +70,6 @@ summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
   <button id="fill" class="wide">用这周铺满本月后面几周</button>
   <button id="undo" class="wide" hidden>撤销刚才的复制</button>
   <p class="hint" id="copymsg" role="status"></p>
-  <label class="row">每天最少人数<input id="min" type="number" min="0" max="99"></label>
   <details id="gh"><summary>GitHub 云端存档</summary>
     <input id="owner" placeholder="GitHub 用户名" aria-label="GitHub 用户名" class="wide">
     <input id="repo" placeholder="私有数据仓库名" aria-label="数据仓库名" class="wide">
@@ -151,7 +150,6 @@ function render(){
     b.onclick=()=>{delete p.left;save();render()};
     row.append(el('span','',p.name),el('span','n',p.left+' 离职'),b);return row;
   }));
-  if(document.activeElement!==$('min'))$('min').value=data.min??8;
   fillWeeks();
   const lead=(new Date(y,m-1,1).getDay()+6)%7,len=new Date(y,m,0).getDate(),cells=[];
   const today=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
@@ -162,8 +160,6 @@ function render(){
       if(date===today)c.classList.add('today');
       const num=el('div','num'),count=(data.plan[date]||[]).filter(id=>byId.has(id)).length;
       num.append(el('span','',d),el('span','',count?count+'人':''));c.append(num);
-      const min=data.min??8;
-      if(count<min){c.classList.add('low');num.lastChild.textContent=count+'人 缺'+(min-count)}
       for(const id of data.plan[date]||[]){
         const p=byId.get(id);if(!p)continue;
         const t=tagFor(p,date);
@@ -245,7 +241,6 @@ $('fill').onclick=()=>{
   copyWeek(w,t);
 };
 $('undo').onclick=()=>{Object.assign(data.plan,backup);backup=null;$('undo').hidden=true;$('copymsg').textContent='已撤销。';save();render()};
-$('min').onchange=()=>{data.min=Math.max(0,+$('min').value||0);save();render()};
 render();
 
 function api(path,opt={}){
