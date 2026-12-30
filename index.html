@@ -292,6 +292,23 @@ box-shadow:0 6px 18px color-mix(in srgb,var(--acc) 45%,transparent),inset 0 1px 
 #app>.panel:first-child .hint{margin:4px 0 8px}
 #app>.panel:first-child .hint:empty{display:none}
 #app>.panel:first-child .swatches{gap:8px;margin-bottom:2px}
+
+.tag.cc{background:color-mix(in srgb,var(--c) 52%,#fff)}
+.colorpop{position:fixed;z-index:90;width:196px;padding:12px;border-radius:18px;
+background:color-mix(in srgb,var(--card) 78%,transparent);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);
+border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.28),inset 0 1px 0 rgba(255,255,255,.6);animation:fadeUp .18s ease both}
+.colorpop h3{font-size:13px;margin:0 0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.colorpop .cgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-bottom:10px}
+.colorpop .csw{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;cursor:pointer;
+border:1px solid rgba(255,255,255,.65);box-shadow:inset 0 1px 2px rgba(255,255,255,.8),0 2px 6px rgba(20,50,45,.2);transition:transform .12s}
+.colorpop .csw:hover{transform:scale(1.15)}
+.colorpop .csw.on{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--acc)}
+.colorpop .crow{display:flex;align-items:center;gap:8px}
+.colorpop .crow label{font-size:12px;color:var(--mute)}
+.colorpop input[type=color]{width:34px;height:28px;min-height:0;flex:none;padding:2px;border-radius:10px;cursor:pointer}
+.colorpop .cdefault{flex:1;min-height:30px;border-radius:999px;font-size:12.5px;cursor:pointer;color:inherit;
+border:1px solid color-mix(in srgb,#fff 45%,transparent);background:color-mix(in srgb,var(--card) 50%,transparent)}
+.colorpop .cdefault:hover{border-color:var(--acc);color:var(--acc)}
 </style>
 <script type="importmap">
 {"imports":{
@@ -371,6 +388,16 @@ function applyTheme(t){
   write(THEME_KEY,t);
 }
 
+const STAFF_COLORS=['#f87171','#fb923c','#fbbf24','#a3e635','#4ade80','#2dd4bf','#38bdf8','#818cf8','#c084fc','#f472b6','#fda4af','#a8a29e'];
+const hslHex=(h,sat,li)=>{const a=sat*Math.min(li,1-li)/100,f=n=>{const k=(n+h/30)%12;
+  return Math.round(255*(li/100-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0')};
+  return '#'+f(0)+f(8)+f(4)};
+const mixWhite=(hex,ratio)=>{const n=parseInt(hex.slice(1),16);
+  const c=v=>Math.round(v+(255-v)*ratio).toString(16).padStart(2,'0');
+  return '#'+c(n>>16&255)+c(n>>8&255)+c(n&255)};
+const tagStyle=p=>p.color?{'--h':p.h,'--c':p.color}:{'--h':p.h};
+const tagCls=p=>p.color?' cc':'';
+
 const VIEW_TOKEN=(()=>{try{
   return new URLSearchParams(location.hash.replace(/^#/,'')).get('view')
       ||new URLSearchParams(location.search).get('view')||null;
@@ -382,7 +409,7 @@ const TUT_STEPS=[
    '左侧是员工名单。<b>按住名字拖到日历的日期上</b>，就排好了；日历里的名牌也能拖到别的日期，或点 × 移除。',
    '也可以<b>先点一下名字选中</b>，再连续点多个日期，适合一个人连排好几天。']},
  {title:'调整顺序和休息日',body:[
-   '在左侧名单里<b>拖动员工</b>可以调整顺序（全职、兼职各自排），日历和导出都会自动按这个顺序显示。',
+   '在左侧名单里<b>拖动员工</b>可以调整顺序（全职、兼职各自排），日历和导出都会自动按这个顺序显示。<b>右键名字</b>可以给员工换颜色。',
    '鼠标移到日期上，右上角会出现<b>「标休」</b>，点一下整格变灰显示「休」；再点一次取消。']},
  {title:'切换月份和复制排班',body:[
    '点左上角的<b>年月标题</b>（如「2026年12月」）可以选择年月，也可以「回到本月」。',
@@ -405,7 +432,7 @@ const summarize=d=>{
 };
 const isDefaultData=d=>{const s=summarize(d);return s.total===0&&s.rest===0&&
   JSON.stringify((d.staff||[]).map(p=>p.name))===JSON.stringify(['张伟','王芳','李娜','刘强'])};
-const canon=d=>JSON.stringify({staff:(d.staff||[]).map(p=>[p.id,p.name,!!p.part,p.left||'']),
+const canon=d=>JSON.stringify({staff:(d.staff||[]).map(p=>[p.id,p.name,!!p.part,p.left||'',p.h||0,p.color||'']),
   plan:Object.keys(d.plan||{}).sort().filter(k=>(d.plan[k]||[]).length).map(k=>[k,[...d.plan[k]].sort((a,b)=>a-b)]),
   rest:Object.keys(d.rest||{}).filter(k=>d.rest[k]).sort()});
 const fmtTime=t=>t?new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'未知';
@@ -478,6 +505,8 @@ function App(){
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
   },[tutOpen]);
+  const [colorPop,setColorPop]=useState(null);
+  const colorPopRef=useRef(null);
   const [ymOpen,setYmOpen]=useState(false);
   const [pickYear,setPickYear]=useState(now.getFullYear());
   const ymRef=useRef(null);
@@ -662,7 +691,7 @@ function App(){
       if(!drag.ghost){
         if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
         const g=document.createElement('div');g.className='tag ghost';g.textContent=drag.name;
-        g.style.setProperty('--h',drag.h);document.body.append(g);drag.ghost=g;
+        g.style.setProperty('--h',drag.h);if(drag.color){g.classList.add('cc');g.style.setProperty('--c',drag.color)}document.body.append(g);drag.ghost=g;
         drag.srcEl?.classList.add('drag-src');
       }
       drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px';
@@ -704,6 +733,25 @@ function App(){
     return ()=>{document.removeEventListener('pointerdown',onDown);document.removeEventListener('keydown',onKey)};
   },[ymOpen]);
   const pickMonth=m=>{setYear(pickYear);setMonth(m);disarm();setYmOpen(false)};
+  useEffect(()=>{
+    if(!colorPop)return;
+    const onDown=e=>{if(colorPopRef.current&&!colorPopRef.current.contains(e.target))setColorPop(null)};
+    const onKey=e=>{if(e.key==='Escape')setColorPop(null)};
+    document.addEventListener('pointerdown',onDown);
+    document.addEventListener('keydown',onKey);
+    return ()=>{document.removeEventListener('pointerdown',onDown);document.removeEventListener('keydown',onKey)};
+  },[colorPop]);
+  const openColorPop=p=>e=>{
+    if(READONLY)return;
+    e.preventDefault();e.stopPropagation();
+    setColorPop({id:p.id,
+      x:Math.max(8,Math.min(e.clientX,innerWidth-212)),
+      y:Math.max(8,Math.min(e.clientY,innerHeight-190))});
+  };
+  const setStaffColor=(p,color)=>{
+    if(color)p.color=color;else{delete p.color;p.h=(p.id-1)*83%360}
+    save();bump();
+  };
   const add=()=>{
     const n=name.trim();if(!n)return;
     data.staff.push({id:data.next,name:n,part:!!kind,h:(data.next-1)*83%360});data.next++;
@@ -883,7 +931,7 @@ function App(){
         const rowH=Math.max(...pair.map(t=>t.lines.length*lineH+pillPadY*2));
         pair.forEach(({p,lines},col)=>{
           const pillH=lines.length*lineH+pillPadY*2,tx=x+6+col*(tagW+pillGap);
-          g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
+          g.fillStyle=p.color?mixWhite(p.color,.48):'hsl('+(p.h||0)+' 65% 82%)';
           g.beginPath();g.roundRect(tx,ty,tagW,pillH,5);g.fill();
           g.fillStyle='#14201f';
           lines.forEach((line,j)=>g.fillText(line,tx+6,ty+pillPadY+tagFont+j*lineH));
@@ -899,7 +947,7 @@ function App(){
   const pre=prefix();
   const startDrag=(p,from)=>e=>{
     if(READONLY||e.button)return;
-    dragRef.current={id:p.id,from,part:!!p.part,srcEl:from?null:e.currentTarget.closest('.person'),x:e.clientX,y:e.clientY,ghost:null,name:p.name,h:p.h};
+    dragRef.current={id:p.id,from,part:!!p.part,srcEl:from?null:e.currentTarget.closest('.person'),x:e.clientX,y:e.clientY,ghost:null,name:p.name,h:p.h,color:p.color};
   };
   const xBtn=(label,fn)=>html`<button className="x" aria-label=${label}
     onPointerDown=${e=>e.stopPropagation()}
@@ -918,8 +966,8 @@ function App(){
     const has=Object.values(data.plan).some(a=>a.includes(p.id));
     const sure=sureId===p.id;
     return html`<div className="person" key=${p.id} data-staff-id=${p.id} data-part=${String(!!p.part)}>
-      <button type="button" className=${'tag'+(p.part?' part':'')+(sel===p.id?' sel':'')}
-        style=${{'--h':p.h}} onPointerDown=${startDrag(p)}
+      <button type="button" className=${'tag'+(p.part?' part':'')+(sel===p.id?' sel':'')+tagCls(p)}
+        style=${tagStyle(p)} onPointerDown=${startDrag(p)} onContextMenu=${openColorPop(p)} title="右键换颜色"
         onClick=${()=>{if(skipRef.current)return;setSel(sel===p.id?null:p.id)}}>
         <span>${p.name}</span>
       </button>
@@ -961,9 +1009,9 @@ function App(){
       ${sortedIds(data.plan[date]||[]).map(id=>{
         const p=byId.get(id);if(!p)return null;
         const st=streakEnd(date,id);
-        return html`<div className=${'tag'+(p.part?' part':'')+(st>6?' streak':'')} key=${id}
-          style=${{'--h':p.h}} title=${st>6?p.name+'已连上'+st+'天':undefined}
-          onPointerDown=${startDrag(p,date)}>
+        return html`<div className=${'tag'+(p.part?' part':'')+(st>6?' streak':'')+tagCls(p)} key=${id}
+          style=${tagStyle(p)} title=${st>6?p.name+'已连上'+st+'天':undefined}
+          onPointerDown=${startDrag(p,date)} onContextMenu=${openColorPop(p)}>
           <span>${p.name}</span>
           ${!READONLY&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
         </div>`;
@@ -1078,6 +1126,25 @@ function App(){
         <div id="grid">${cells}</div>
       </div>`}
     </${Glass}>
+    ${colorPop&&!READONLY&&(()=>{const p=byId.get(colorPop.id);if(!p)return null;
+      return html`<div className="colorpop" ref=${colorPopRef} role="dialog" aria-label="选择颜色"
+        style=${{left:colorPop.x+'px',top:colorPop.y+'px'}}>
+        <h3>${p.name} 的颜色</h3>
+        <div className="cgrid">
+          ${STAFF_COLORS.map(c=>html`<button type="button" key=${c} aria-label=${'颜色'+c}
+            className=${'csw'+(p.color===c?' on':'')}
+            style=${{background:'color-mix(in srgb,'+c+' 52%,#fff)'}}
+            onClick=${()=>setStaffColor(p,c)}></button>`)}
+        </div>
+        <div className="crow">
+          <label>自定义</label>
+          <input type="color" aria-label="自定义颜色"
+            value=${p.color||hslHex(p.h||0,70,60)}
+            onInput=${e=>setStaffColor(p,e.target.value)} />
+          <button type="button" className="cdefault"
+            onClick=${()=>setStaffColor(p,null)}>恢复默认</button>
+        </div>
+      </div>`})()}
     ${syncChoice&&!READONLY&&html`<div className="tutoverlay" role="dialog" aria-modal="true" aria-label="选择存档">
       <div className="tutcard">
         <div className="tutstep">GitHub 云端存档</div>
