@@ -459,9 +459,17 @@ const roleNames=p=>ROLES.filter(r=>hasRole(p,r.id)).map(r=>r.label);
 // manual 值周 pick is honored by shifting the default 主考官 to the
 // next candidate; conflicting manual main+weekly picks resolve to
 // the 主考官 (setDuty prevents creating that state).
+// 值周顺序与主考顺序错开： if a person's 值周 turn would start
+// within 2 days after their 主考官 duty (or vice versa), that turn
+// is deferred — the next uncompleted colleague serves their 5-day
+// block first and the deferred person serves right after — so the
+// two 5-day blocks never adjoin into a forced 10-day work streak.
+// Cycle fairness is preserved (deferred person keeps their quota
+// and is next after the cover); manual overrides are honored as-is.
 // An override only counts while that person is qualified, not left,
 // and scheduled that day (picking someone schedules them).
 const dutyEligible=(p,date)=>!!p&&!p.part&&(!p.left||date<=p.left);
+const dayNum=date=>Math.floor(Date.parse(date+'T00:00:00Z')/86400000);
 function rotationAdvance(state,mains,date){
   // Move current to next uncompleted eligible main after current;
   // reset the cycle when everyone has served.
@@ -478,6 +486,16 @@ function rotationAdvance(state,mains,date){
   state.currentId=mains.length?mains[0].id:null;
 }
 function settleRotation(state,pool,byId,date){
+  // A deferral ends once the cover has completed their block, or
+  // either party is done/ineligible (then adjacency is moot).
+  if(state.deferId!=null&&(state.done.includes(state.deferId)
+    ||!dutyEligible(byId.get(state.deferId),date)
+    ||(state.deferCoverId!=null
+      &&((state.done.includes(state.deferCoverId)
+        &&(state.counts[state.deferCoverId]||0)%5===0)
+      ||!dutyEligible(byId.get(state.deferCoverId),date))))){
+    state.deferId=null;state.deferCoverId=null;
+  }
   let guard=0;
   while(state.currentId!=null&&guard++<pool.length+2){
     const cur=byId.get(state.currentId);
@@ -490,21 +508,122 @@ function settleRotation(state,pool,byId,date){
     }else break;
   }
 }
-function pickRotation(state,pool,byId,date,schedSet,excludeId){
+function pickRotation(state,pool,byId,date,schedSet,excludeId,avoidSet){
   settleRotation(state,pool,byId,date);
-  const excl=excludeId instanceof Set?excludeId:new Set([excludeId]);
+  const excl=excludeId instanceof Set?new Set(excludeId):new Set([excludeId]);
+  const avoid=avoidSet||new Set();
   const cand=id=>!excl.has(id)&&schedSet.has(id)&&dutyEligible(byId.get(id),date);
-  if(state.currentId!=null&&cand(state.currentId))return state.currentId;
   const idx=pool.findIndex(p=>p.id===state.currentId);
   const ordered=pool.map((_,k)=>pool[(idx+1+k)%pool.length]);
-  return (ordered.find(p=>!state.done.includes(p.id)&&cand(p.id))
-    ||ordered.find(p=>cand(p.id))||{}).id??null;
+  // Deferred holder sits out until the cover block completes; only
+  // fall back to them when nobody else can serve (small pools).
+  // Avoid-set members （主考/值周块将相接的人） are likewise skipped
+  // while an alternative exists.
+  let id=null;
+  // Stick with a repeat cover until their 5-day repeat block ends.
+  if(state.repeatId!=null&&(state.counts[state.repeatId]||0)%5!==0
+    &&!avoid.has(state.repeatId)&&cand(state.repeatId))
+    id=state.repeatId;
+  // Stick with the cover until their block completes, even if a
+  // skipped colleague becomes eligible mid-block.
+  else if(state.deferCoverId!=null
+    &&(!state.done.includes(state.deferCoverId)
+      ||(state.counts[state.deferCoverId]||0)%5!==0)
+    &&!avoid.has(state.deferCoverId)&&cand(state.deferCoverId))
+    id=state.deferCoverId;
+  else if(state.currentId!=null&&state.currentId!==state.deferId
+    &&!avoid.has(state.currentId)&&cand(state.currentId))
+    id=state.currentId;
+  else{
+    id=(ordered.find(p=>p.id!==state.deferId&&!avoid.has(p.id)
+      &&!state.done.includes(p.id)&&cand(p.id))||{}).id??null;
+    if(id==null){
+      // Repeat cover from completed colleagues: least-served first,
+      // 5 days each, so nobody repeats for a whole month while the
+      // uncompleted holders are all offset-avoided.
+      const repeats=ordered.filter(p=>p.id!==state.deferId
+        &&!avoid.has(p.id)&&cand(p.id));
+      if(repeats.length){
+        id=repeats.sort((a,b)=>(state.counts[a.id]||0)-(state.counts[b.id]||0))[0].id;
+        state.repeatId=id;
+      }
+    }
+    if(id==null)id=(ordered.find(p=>cand(p.id))||{}).id??null;
+  }
+  if(id!=null&&state.deferId!=null&&id!==state.deferId&&state.deferCoverId==null)
+    state.deferCoverId=id;
+  return id;
 }
 function countRotation(state,id){
-  if(id!=null&&!state.done.includes(id)){
+  if(id!=null){
     state.counts[id]=(state.counts[id]||0)+1;
-    if(state.counts[id]>=5)state.done.push(id);
+    if(state.counts[id]>=5&&!state.done.includes(id))state.done.push(id);
   }
+  if(id!=null&&id===state.repeatId&&(state.counts[id]||0)%5===0)
+    state.repeatId=null;
+  if(id!=null&&id===state.deferId){state.deferId=null;state.deferCoverId=null}
+  else if(id!=null&&id===state.deferCoverId&&(state.counts[id]||0)%5===0){
+    state.deferId=null;state.deferCoverId=null;
+  }
+}
+// Defer the current holder's turn when it would start/resume within
+// 2 days after their other duty （主考↔值周）, provided an uncompleted
+// colleague can serve instead. lastSelf/lastOther map id -> dayNum
+// of their last actual duty day in this/other rotation.
+function maybeDeferRotation(state,pool,byId,date,lastSelf,lastOther,hasAlternative){
+  settleRotation(state,pool,byId,date);
+  const id=state.currentId;
+  if(id==null||state.deferId!=null||state.done.includes(id)
+    ||(state.counts[id]||0)>=5||!hasAlternative)return;
+  const dn=dayNum(date);
+  if(lastSelf[id]!=null&&dn-lastSelf[id]<=1)return; // block continuing
+  if(lastOther[id]==null||dn-lastOther[id]<0||dn-lastOther[id]>2)return;
+  state.deferId=id;state.deferCoverId=null;
+}
+// Duty days from tomorrow until targetId's next 主考官 turn starts,
+// simulating the main rotation from its current state (today's main
+// already counted). Infinity if not main-qualified.
+function predictedMainOffset(state,mains,byId,date,targetId){
+  if(!mains.some(p=>p.id===targetId))return Infinity;
+  settleRotation(state,mains,byId,date);
+  const eligible=mains.filter(p=>dutyEligible(p,date));
+  if(!eligible.some(p=>p.id===targetId))return Infinity;
+  const idx=mains.findIndex(p=>p.id===state.currentId);
+  const after=mains.map((_,k)=>mains[(idx+1+k)%mains.length])
+    .filter(p=>dutyEligible(p,date));
+  const queue=[];
+  const push=id=>{if(id!=null&&!queue.includes(id)
+    &&eligible.some(p=>p.id===id))queue.push(id)};
+  push(state.deferCoverId??state.currentId);
+  push(state.deferId);
+  after.filter(p=>!state.done.includes(p.id)).forEach(p=>push(p.id));
+  after.filter(p=>state.done.includes(p.id)).forEach(p=>push(p.id));
+  let offset=1;
+  for(let cycle=0;cycle<3;cycle++){
+    for(const id of queue){
+      const rem=cycle===0&&!state.done.includes(id)
+        ?5-(state.counts[id]||0):5;
+      if(rem<=0)continue;
+      if(id===targetId)return offset;
+      offset+=rem;
+    }
+  }
+  return Infinity;
+}
+// Weekly participants to skip today because their 值周 block would
+// adjoin their own 主考官 block (just ended, or starting within
+// their remaining 值周 quota + 1 duty days, leaving <2 gap days).
+function weeklyAvoidSet(wState,weeklyPool,state,mains,byId,date,lastWeekly,lastMain,mainId){
+  const avoid=new Set(),dn=dayNum(date);
+  for(const p of weeklyPool){
+    if(p.id===mainId||!dutyEligible(p,date))continue;
+    const served=(wState.counts[p.id]||0)%5;
+    const remaining=served===0?5:5-served;
+    const recentMain=lastMain[p.id]!=null&&dn-lastMain[p.id]>=0&&dn-lastMain[p.id]<=2;
+    const upcomingMain=predictedMainOffset(state,mains,byId,date,p.id)<=remaining+1;
+    if(recentMain||upcomingMain)avoid.add(p.id);
+  }
+  return avoid;
 }
 function computeDuties(data,until){
   const staff=data.staff||[],byId=new Map(staff.map(p=>[p.id,p]));
@@ -512,7 +631,12 @@ function computeDuties(data,until){
   const mains=staff.filter(p=>hasRole(p,'main'));
   const state={currentId:mains.length?mains[0].id:null,counts:{},done:[]};
   const weeklyPool=staff.filter(p=>!p.part&&p.weeklyDuty!==false);
-  const wState={currentId:weeklyPool.length?weeklyPool[0].id:null,counts:{},done:[]};
+  // 值周顺序与主考顺序错开： weekly rotation starts half a pool
+  // away from the sidebar head, so the two sequences are offset
+  // from the outset (deferral below handles later drift).
+  const wState={currentId:weeklyPool.length
+    ?weeklyPool[Math.floor(weeklyPool.length/2)].id:null,counts:{},done:[]};
+  const lastMain={},lastWeekly={};
   const duties=new Map();
   const dateSet=new Set([...Object.keys(data.plan||{}),...Object.keys(data.duty||{}),
     ...Object.keys(data.rest||{})]);
@@ -533,53 +657,148 @@ function computeDuties(data,until){
       &&byId.get(ov.weekly)&&byId.get(ov.weekly).weeklyDuty!==false
       &&dutyEligible(byId.get(ov.weekly),date))?ov.weekly:null;
     if(weeklyId!=null&&weeklyId===mainId)weeklyId=null; // manual 主考官 wins
-    if(chiefId==null)
-      chiefId=scheduled.find(id=>id!==mainId&&hasRole(byId.get(id),'chief')
-        &&dutyEligible(byId.get(id),date))??null;
-    if(mainId==null&&mains.length)
+    if(chiefId==null){
+      // Chief by sidebar order, but do not steal today's 主考官
+      // rotation candidate when another chief is scheduled —
+      // otherwise the top chief never serves their main turn and
+      // the rotation backs up across months.
+      settleRotation(state,mains,byId,date);
+      const candId=state.deferCoverId??state.currentId;
+      const mainCand=mainId??(candId!=null
+        &&schedSet.has(candId)&&candId!==weeklyId
+        &&dutyEligible(byId.get(candId),date)?candId:null);
+      const chiefs=scheduled.filter(id=>id!==mainId
+        &&hasRole(byId.get(id),'chief')&&dutyEligible(byId.get(id),date));
+      chiefId=(chiefs.find(id=>id!==mainCand)??chiefs[0])??null;
+    }
+    if(mainId!=null&&mainId===state.deferId){state.deferId=null;state.deferCoverId=null}
+    if(mainId==null&&mains.length){
+      settleRotation(state,mains,byId,date);
+      maybeDeferRotation(state,mains,byId,date,lastMain,lastWeekly,
+        mains.some(p=>p.id!==state.currentId&&!state.done.includes(p.id)
+          &&schedSet.has(p.id)&&p.id!==chiefId&&p.id!==weeklyId
+          &&dutyEligible(p,date)));
       // exclude chief and a manual 值周 pick, so 值周≠主考官 always
       mainId=pickRotation(state,mains,byId,date,schedSet,new Set([chiefId,weeklyId]));
+    }
     countRotation(state,mainId);
-    if(weeklyId==null&&weeklyPool.length)
-      weeklyId=pickRotation(wState,weeklyPool,byId,date,schedSet,mainId);
+    if(mainId!=null)lastMain[mainId]=dayNum(date);
+    if(weeklyId!=null&&weeklyId===wState.deferId){wState.deferId=null;wState.deferCoverId=null}
+    if(weeklyId==null&&weeklyPool.length){
+      settleRotation(wState,weeklyPool,byId,date);
+      const avoid=weeklyAvoidSet(wState,weeklyPool,state,mains,byId,date,
+        lastWeekly,lastMain,mainId);
+      if(wState.deferId==null&&avoid.has(wState.currentId)
+        &&weeklyPool.some(p=>p.id!==wState.currentId&&!avoid.has(p.id)
+          &&!wState.done.includes(p.id)&&schedSet.has(p.id)
+          &&p.id!==mainId&&dutyEligible(p,date))){
+        wState.deferId=wState.currentId;wState.deferCoverId=null;
+      }
+      weeklyId=pickRotation(wState,weeklyPool,byId,date,schedSet,mainId,avoid);
+    }
     countRotation(wState,weeklyId);
+    if(weeklyId!=null)lastWeekly[weeklyId]=dayNum(date);
     duties.set(date,{chiefId,mainId,weeklyId,
       chiefOv:validOv(ov.chief,'chief')!=null&&chiefId===ov.chief,
       mainOv:validOv(ov.main,'main')!=null&&mainId===ov.main,
       weeklyOv:weeklyId!=null&&weeklyId===ov.weekly});
   }
-  return{duties,state,mains,wState,weeklyPool};
+  return{duties,state,mains,wState,weeklyPool,lastMain,lastWeekly};
 }
 // Expected 主考官 / 值周 sequences for a month (for auto-schedule):
 // continue both rotations from history before the month, 5 duty days
 // per person over non-休考 days, regardless of who ends up resting.
 function expectedDutyPrefs(data,year,month){
-  const {state,mains,wState,weeklyPool}=computeDuties(data,year+'-'+pad(month)+'-01');
+  const {state,mains,wState,weeklyPool,lastMain,lastWeekly}
+    =computeDuties(data,year+'-'+pad(month)+'-01');
   const prefs={main:{},weekly:{}};
   const byId=new Map((data.staff||[]).map(p=>[p.id,p]));
   const len=new Date(year,month,0).getDate();
+  // Next holder in rotation order, honoring deferral （错开） and an
+  // exclusion (today's 主考官 for 值周）; cover days count toward the
+  // cover person's quota, deferred holder resumes after the cover.
+  const pickExpected=(st,pool,date,excludeId,avoidSet)=>{
+    settleRotation(st,pool,byId,date);
+    const avoid=avoidSet||new Set();
+    const idx=pool.findIndex(p=>p.id===st.currentId);
+    const ordered=pool.map((_,k)=>pool[(idx+k)%pool.length]);
+    const ok=p=>p.id!==excludeId&&dutyEligible(p,date);
+    const cover=st.deferCoverId!=null
+      ?pool.find(p=>p.id===st.deferCoverId):null;
+    let id=null;
+    if(st.repeatId!=null&&(st.counts[st.repeatId]||0)%5!==0
+      &&!avoid.has(st.repeatId)&&ok(byId.get(st.repeatId)))id=st.repeatId;
+    else if(cover&&(!st.done.includes(cover.id)||(st.counts[cover.id]||0)%5!==0)
+      &&!avoid.has(cover.id)&&ok(cover))id=cover.id;
+    else{
+      id=(ordered.find(p=>p.id!==st.deferId&&!avoid.has(p.id)
+        &&!st.done.includes(p.id)&&ok(p))||{}).id??null;
+      if(id==null){
+        const repeats=ordered.filter(p=>p.id!==st.deferId
+          &&!avoid.has(p.id)&&ok(p));
+        if(repeats.length){
+          id=repeats.sort((a,b)=>(st.counts[a.id]||0)-(st.counts[b.id]||0))[0].id;
+          st.repeatId=id;
+        }
+      }
+      if(id==null)id=(ordered.find(p=>ok(p))||{}).id??null;
+    }
+    if(id!=null&&st.deferId!=null&&id!==st.deferId&&st.deferCoverId==null)
+      st.deferCoverId=id;
+    return id;
+  };
+  // Work streak carried in from last month: a duty block starting
+  // on the first cover day must not extend it past 6, so holders
+  // with 2+ straight days at month-end defer to the next colleague.
+  const streakBefore={};
+  for(const p of data.staff||[]){
+    let s=0;
+    for(let i=1;i<=14;i++){
+      const dt=new Date(year,month-1,1-i);
+      const date=dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate());
+      const known=(data.rest&&data.rest[date])
+        ||(data.plan&&data.plan[date]&&data.plan[date].length);
+      if(!known||(data.rest&&data.rest[date])
+        ||!(data.plan&&data.plan[date]&&data.plan[date].includes(p.id)))break;
+      s++;
+    }
+    streakBefore[p.id]=s;
+  }
+  let firstCover=true;
   for(let d=1;d<=len;d++){
     const date=year+'-'+pad(month)+'-'+pad(d);
     if(data.rest&&data.rest[date])continue;
+    const streakAvoid=firstCover
+      ?new Set(Object.keys(streakBefore).filter(id=>streakBefore[id]>=2)
+        .map(Number)):new Set();
     if(mains.length){
       settleRotation(state,mains,byId,date);
-      if(state.currentId!=null){prefs.main[date]=state.currentId;countRotation(state,state.currentId)}
+      maybeDeferRotation(state,mains,byId,date,lastMain,lastWeekly,
+        mains.some(p=>p.id!==state.currentId&&!state.done.includes(p.id)
+          &&dutyEligible(p,date)));
+      if(state.deferId==null&&streakAvoid.has(state.currentId)
+        &&mains.some(p=>p.id!==state.currentId&&!streakAvoid.has(p.id)
+          &&dutyEligible(p,date))){
+        state.deferId=state.currentId;state.deferCoverId=null;
+      }
+      const mid=pickExpected(state,mains,date,null,streakAvoid);
+      if(mid!=null){prefs.main[date]=mid;countRotation(state,mid);lastMain[mid]=dayNum(date)}
     }
     if(weeklyPool.length){
       settleRotation(wState,weeklyPool,byId,date);
-      let wid=wState.currentId;
-      if(wid!=null&&wid===prefs.main[date]){
-        // 值周≠主考官： next uncompleted participant covers (counts
-        // toward their quota); holder keeps remaining quota and
-        // resumes after, so cycle fairness/blocks are preserved.
-        const idx=weeklyPool.findIndex(p=>p.id===wid);
-        const ordered=weeklyPool.map((_,k)=>weeklyPool[(idx+1+k)%weeklyPool.length]);
-        wid=(ordered.find(p=>p.id!==prefs.main[date]&&!wState.done.includes(p.id)
-          &&dutyEligible(p,date))
-          ||ordered.find(p=>p.id!==prefs.main[date]&&dutyEligible(p,date))||{}).id??null;
+      const avoid=weeklyAvoidSet(wState,weeklyPool,state,mains,byId,date,
+        lastWeekly,lastMain,prefs.main[date]);
+      streakAvoid.forEach(id=>avoid.add(id));
+      if(wState.deferId==null&&avoid.has(wState.currentId)
+        &&weeklyPool.some(p=>p.id!==wState.currentId&&!avoid.has(p.id)
+          &&!wState.done.includes(p.id)&&p.id!==prefs.main[date]
+          &&dutyEligible(p,date))){
+        wState.deferId=wState.currentId;wState.deferCoverId=null;
       }
-      if(wid!=null){prefs.weekly[date]=wid;countRotation(wState,wid)}
+      const wid=pickExpected(wState,weeklyPool,date,prefs.main[date],avoid);
+      if(wid!=null){prefs.weekly[date]=wid;countRotation(wState,wid);lastWeekly[wid]=dayNum(date)}
     }
+    firstCover=false;
   }
   return prefs;
 }
@@ -664,39 +883,81 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
      byWeek.get(ws).push(d);
    }
    for(const days of byWeek.values())if(days.length>1)coverWeeks.push(days);}
-  const personCost=(row,f)=>{
-    let cost=0,run=0,restRun=0,weekendWork=0,hasPair=false;
-    const flushRest=()=>{
-      if(!restRun)return;
-      if(restRun>=2)hasPair=true;
-      cost+=restRun===1?6:restRun===2?-20:restRun===3?12:12+(restRun-3)*25;
-      restRun=0;
-    };
-    for(let d=0;d<len;d++){
-      if(row[d]){
-        flushRest();run++;
-        if(isWeekend[d]&&!isIT[f])weekendWork++;
-        // Target: 连上不超六天 + 连休两天同时成立. A 6-day block is
-        // allowed (mild penalty, so <=5 is preferred when it does not
-        // break 连休 pairs / evenness / duty blocks); the 7th
-        // consecutive day is heavily penalized. Duty blocks （主考/值周
-        // 5 days) and IT weekends can still force longer runs; those
-        // days are unswappable, so the penalty then only trims edges.
-        if(run===6)cost+=60;
-        else if(run>=7)cost+=1200+(run-7)*800;
-      }else{
-        if(run>0&&run<3&&d<len-1)cost+=4;
-        // Reward resting right after a 4-5 day block (spacing rests
-        // evenly instead of saving them up into long work streaks).
-        if(run===5)cost-=15;else if(run===4)cost-=6;
-        run=0;restRun++;
-        if((isWeekend[d]||isHoliday[d])&&!(isIT[f]&&isWeekend[d]))cost-=3;
-      }
+  // Cross-month context: contiguous known days immediately before /
+  // after this month from actual plan/rest history (a day counts as
+  // known if anyone is scheduled or it is marked 休考）. Streaks and
+  // the 上5休2 phase carry across the boundary instead of resetting
+  // on the 1st; known next-month days are fixed context in cost, so
+  // month-end states that would force next-month violations (long
+  // work block, isolated single rest) are avoided. Statutory days
+  // remain per natural month.
+  const ctxDates=(dir)=>{
+    const out=[];
+    for(let i=1;i<=14;i++){
+      const dt=new Date(year,month-1,dir<0?1-i:len+i),date=key(dt);
+      if(!((restMap&&restMap[date])||(planMap&&planMap[date]&&planMap[date].length)))break;
+      out.push(date);
     }
-    flushRest();
-    if(run===5)cost-=15;else if(run===4)cost-=6;
-    // Everyone should get at least one 连休两天 block in the month.
-    if(!hasPair&&restNeed>0)cost+=600;
+    return dir<0?out.reverse():out;
+  };
+  const prevDates=ctxDates(-1),nextDates=ctxDates(1);
+  const ctxRow=(p,ds)=>ds.map(date=>!(restMap&&restMap[date])
+    &&!!(planMap&&planMap[date]&&planMap[date].includes(p.id)));
+  const prevCtx=full.map(p=>ctxRow(p,prevDates));
+  const nextCtx=full.map(p=>ctxRow(p,nextDates));
+  const prevStoreRest=prevDates.map(date=>!!(restMap&&restMap[date]));
+  const nextStoreRest=nextDates.map(date=>!!(restMap&&restMap[date]));
+  // Target pattern for everyone: 上5休2 repeating as much as
+  // possible. Block-shape cost strongly rewards work blocks of 5
+  // and rest blocks of 2 (lengths measured across month boundaries
+  // using the context above); blocks truncated by unknown context
+  // or containing 休考 days get discounted deviation penalties.
+  const personCost=(row,f)=>{
+    const ext=[...prevCtx[f],...row,...nextCtx[f]];
+    const extRest=[...prevStoreRest,...storeRest,...nextStoreRest];
+    const off=prevCtx[f].length;
+    let cost=0,weekendWork=0,hasPair=false;
+    for(let d=0;d<len;d++)if(row[d]&&isWeekend[d]&&!isIT[f])weekendWork++;
+    let i=0;
+    while(i<ext.length){
+      let j=i;while(j<ext.length&&ext[j]===ext[i])j++;
+      const blockLen=j-i,workBlock=ext[i];
+      const intersects=j>off&&i<off+len;
+      if(intersects){
+        if(!workBlock&&blockLen>=2)hasPair=true;
+        const truncated=i===0||j===ext.length;
+        const hasStoreRest=extRest.slice(i,j).some(Boolean);
+        let shape;
+        if(workBlock){
+          shape=blockLen===5?-200:blockLen===4?40:blockLen===6?900
+            :blockLen===3?140:blockLen===2?240:blockLen===1?320
+            :1500+(blockLen-7)*1000;
+          // 6th+ consecutive day inside this month: heavy, so a
+          // streak carried in from last month rests soon.
+          for(let x=Math.max(i,off);x<Math.min(j,off+len);x++)
+            if(x-i+1===6)cost+=800;
+            else if(x-i+1>=7)cost+=4000+(x-i-6)*2000;
+        }else{
+          shape=blockLen===2?-200:blockLen===1?520:blockLen===3?90
+            :220+(blockLen-4)*120;
+        }
+        // Truncated boundary blocks are completable next month
+        // (work 1-4 can grow to 5, rest 1 can complete the pair)
+        // so those deviations are discounted; ending the month
+        // already at 6+ work or 3+ rest forces next-month
+        // violations and is charged in full.
+        if(shape>0&&truncated
+          &&((workBlock&&blockLen<=4)||(!workBlock&&blockLen===1)))
+          shape*=0.35;
+        if(shape>0&&hasStoreRest)shape*=0.4;
+        cost+=shape;
+      }
+      i=j;
+    }
+    // Rest on weekend/holiday still mildly preferred (non-IT).
+    for(let d=0;d<len;d++)
+      if(!row[d]&&(isWeekend[d]||isHoliday[d])&&!(isIT[f]&&isWeekend[d]))cost-=3;
+    if(!hasPair&&restNeed>0)cost+=800;
     return cost+weekendWork*weekendWork*0.6;
   };
   const headOf=(work,d)=>{let h=0;for(let f=0;f<F;f++)if(work[f][d])h++;return h};
@@ -780,34 +1041,43 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
     }
     return work;
   };
-  // Days worked as the 7th+ consecutive day (0 = everyone <=6).
+  // Days worked as the 6th+ consecutive day (0 = everyone <=5),
+  // counting a work streak carried in from last month.
   const streakExcessOf=work=>{
     let x=0;
-    for(let f=0;f<F;f++){let run=0;for(let d=0;d<len;d++){
-      if(work[f][d]){run++;if(run>=7)x++}else run=0;
-    }}
+    for(let f=0;f<F;f++){
+      let run=0;
+      for(let i=prevCtx[f].length-1;i>=0&&prevCtx[f][i];i--)run++;
+      for(let d=0;d<len;d++){
+        if(work[f][d]){run++;if(run>=6)x++}else run=0;
+      }
+    }
     return x;
   };
-  // Deterministic streak repair: while someone works 7+ days in a row,
-  // swap a non-forced work day inside the long block to rest and a
-  // rest day elsewhere to work (counts stay exact), choosing the swap
-  // with least coverage/headcount/rest-shape damage. Duty-forced days
-  // （主考/值周 blocks) and IT weekend work cannot be swapped out, so a
-  // block made only of forced days (e.g. 主考 block immediately
-  // followed by the same person's 值周 block) stays long — that is a
-  // rotation-alignment limit, not something rest placement can fix.
+  // Deterministic streak repair: while someone works 6+ days in a row
+  // (including a streak carried in from last month), swap a
+  // non-forced work day inside the long block to rest and a rest day
+  // elsewhere to work (counts stay exact), choosing the swap with
+  // least coverage/headcount/rest-shape damage. Duty-forced days
+  // （主考/值周 blocks, offset so they do not adjoin) and IT weekend
+  // work cannot be swapped out.
   const streakRepair=work=>{
     for(let iter=0;iter<200;iter++){
       const baseExcess=streakExcessOf(work);
       if(!baseExcess)return work;
       let bestMove=null,bestScore=Infinity;
       for(let f=0;f<F;f++){
-        // long-block work days that may become rest
-        const inLong=new Set();let runStart=-1,run=0;
-        for(let d=0;d<=len;d++){
-          if(d<len&&work[f][d]){if(!run)runStart=d;run++}
-          else{if(run>=7)for(let x=runStart;x<d;x++)inLong.add(x);run=0}
-        }
+        // long-block work days that may become rest (block length
+        // includes any streak carried in from last month)
+        const inLong=new Set();
+        {const ext=[...prevCtx[f],...work[f]],off=prevCtx[f].length;
+         let i=0;
+         while(i<ext.length){
+           let j=i;while(j<ext.length&&ext[j]===ext[i])j++;
+           if(ext[i]&&j-i>=6)
+             for(let x=Math.max(i,off);x<j;x++)inLong.add(x-off);
+           i=j;
+         }}
         if(!inLong.size)continue;
         for(const a of inLong){
           if(forced[f].has(a)||storeRest[a])continue;
@@ -885,7 +1155,9 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
       if(prefId==null)continue;
       const f=full.findIndex(p=>p.id===prefId);
       if(f<0)continue;
-      if(isChief[f]&&chiefOnArr[d]===1&&mainOnArr[d]===1)cost+=400;
+      // Expected 主考官 is the only chief scheduled: chief duty
+      // would steal them and the main rotation would diverge.
+      if(isChief[f]&&chiefOnArr[d]===1)cost+=2500;
     }
     for(const [holders,onArr] of[[chiefFull,chiefOnArr],[mainFull,mainOnArr]]){
       if(holders.length<2)continue;
@@ -901,7 +1173,17 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
   const initialWork=phase=>{
     const work=full.map((p,f)=>{
       const row=Array(len).fill(false);
-      for(const d of coverDays)row[d]=((d+f*2+phase)%7)<5;
+      // 上5休2 phase continues from last month when known: worked
+      // r straight days -> rest after 5-r; rested s -> finish the
+      // rest pair first. Unknown history: stagger by person.
+      let ph=f*2+phase;
+      const pc=prevCtx[f];
+      if(pc.length){
+        let r=0;while(r<pc.length&&pc[pc.length-1-r])r++;
+        if(r>0)ph=r%7;
+        else{let s=0;while(s<pc.length&&!pc[pc.length-1-s])s++;ph=(5+s)%7}
+      }
+      for(const d of coverDays)row[d]=((d+ph)%7)<5;
       if(isIT[f])for(const d of coverDays)if(isWeekend[d])row[d]=true;
       for(const d of forced[f])row[d]=true;
       // adjust rest count among cover days to exactly restNeed
@@ -962,17 +1244,24 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
         }
         (remaining[f]>=allowedLeft?must:cand).push(f);
       }
-      const restRunOf=f=>{let r=0;for(let x=d-1;x>=0&&!work[f][x]&&!storeRest[x];x--)r++;return r};
-      const workRunOf=f=>{let r=0;for(let x=d-1;x>=0&&work[f][x];x--)r++;return r};
+      const restRunOf=f=>{let r=0;
+        for(let x=d-1;x>=0&&!work[f][x]&&!storeRest[x];x--)r++;
+        if(r===d)for(let i=prevCtx[f].length-1;i>=0&&!prevCtx[f][i];i--)r++;
+        return r};
+      const workRunOf=f=>{let r=0;
+        for(let x=d-1;x>=0&&work[f][x];x--)r++;
+        if(r===d)for(let i=prevCtx[f].length-1;i>=0&&prevCtx[f][i];i--)r++;
+        return r};
       const score=f=>{
         let sc=remaining[f]*10+((f+phase)%Math.max(F,1))*0.01;
         const rr=restRunOf(f);
-        if(rr===1)sc+=6;else if(rr>=2)sc-=8;
-        // Prefer resting someone who has already worked 5-6 days in a
-        // row, so initial blocks stay <=6 (<=5 when possible).
+        // 上5休2: finish a rest pair, don't extend it to 3+.
+        if(rr===1)sc+=30;else if(rr>=2)sc-=40;
+        // Rest after exactly 5 straight work days (incl. carried-in
+        // streak); strongly avoid a 6th/7th, discourage short blocks.
         const wr=workRunOf(f);
-        if(wr>=6)sc+=40;else if(wr===5)sc+=18;else if(wr===4)sc+=6;
-        else if(wr>0&&wr<3)sc-=4;
+        if(wr>=6)sc+=80;else if(wr===5)sc+=45;else if(wr===4)sc+=8;
+        else if(wr>0&&wr<4)sc-=18;
         if(isWeekend[d]||isHoliday[d])sc+=2;
         if(isIT[f]&&isWeekend[d])sc-=50; // only when cap forces it
         // avoid resting a scarce role holder if others can rest instead
@@ -1026,7 +1315,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
           &&weekendRestCount(work,f)>=itWeekendRestCap[f])continue;
         work[f][rd]=true;work[f][wd]=false;
         const next=evaluate(work);
-        const temp=70*Math.pow(0.8/70,i/iters);
+        const temp=180*Math.pow(1.5/180,i/iters);
         if(next<=cost||rand()<Math.exp(-(next-cost)/temp))cost=next;
         else{work[f][rd]=false;work[f][wd]=true}
       }
@@ -1034,13 +1323,20 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
       const counts=coverDays.map(d=>headOf(work,d));
       const spread=counts.length?Math.max(...counts)-Math.min(...counts):0;
       const unmetN=coverDays.filter(d=>!coveredDay(work,d)).length;
-      // Days worked as the 7th+ consecutive day: prefer restarts with
-      // none (max block <=6, with 连休两天) over rest-shape gains.
+      // Days worked as the 6th+ consecutive day: prefer restarts with
+      // none (max block <=5, with 连休两天) over rest-shape gains.
       const streakExcess=streakExcessOf(work);
       let noPair=0;
       if(restNeed>0)for(let f=0;f<F;f++){
-        let rr=0,pair=false;
-        for(let d=0;d<len;d++){if(work[f][d])rr=0;else if(++rr>=2)pair=true}
+        // 连休 pair may split across the month boundary.
+        const ext=[...prevCtx[f],...work[f],...nextCtx[f]];
+        const off=prevCtx[f].length;
+        let pair=false,i=0;
+        while(i<ext.length){
+          let j=i;while(j<ext.length&&ext[j]===ext[i])j++;
+          if(!ext[i]&&j-i>=2&&j>off&&i<off+len)pair=true;
+          i=j;
+        }
         if(!pair)noPair++;
       }
       const key=itExcess(work)*2e7+unmetN*1e7+Math.max(0,spread-1)*1e6
@@ -1200,10 +1496,13 @@ function initialData(){
 
 // ---- 月总览 ----
 // Per-person month stats + anomaly list. 休息天数 counts all days in
-// the month not worked, 休考 days included; 连休两天 = any two
-// consecutive calendar days in the month
-// not worked （休考 counts as rest). 最长连上 uses the streak ending on
-// each worked day, so a run started last month still shows in full.
+// the month not worked, 休考 days included. 连休两天 / 最长连上 /
+// 兼职连续未排 use full block lengths across month boundaries: a
+// rest block split over the boundary counts as 连休， and a work
+// streak crossing into last/next month counts in full (anomaly if
+// >5 even when part of it lies in the adjacent month). Adjacent
+// days only count when known (someone scheduled or 休考 marked);
+// unknown days break the block instead of assuming rest.
 function monthOverview(data,year,month,dutyMap){
   const len=new Date(year,month,0).getDate(),pre=year+'-'+pad(month)+'-';
   const dates=Array.from({length:len},(_,i)=>pre+pad(i+1));
@@ -1214,17 +1513,29 @@ function monthOverview(data,year,month,dutyMap){
   const target=len-statutoryRest,workTarget=Math.min(target,cover.length);
   const byId=new Map((data.staff||[]).map(p=>[p.id,p]));
   const worked=(p,date)=>(data.plan[date]||[]).includes(p.id);
-  const streakEndAt=(p,date)=>{let n=0,d=new Date(date+'T00:00');
-    while((data.plan[key(d)]||[]).includes(p.id)){n++;d.setDate(d.getDate()-1)}return n};
+  const knownDay=date=>(date>=dates[0]&&date<=dates[len-1])
+    ||isRestDay(date)||!!(data.plan[date]&&data.plan[date].length);
+  const shiftDate=(date,n)=>{const d=new Date(date+'T00:00');
+    d.setDate(d.getDate()+n);return key(d)};
+  // Full work/rest block containing date, expanding into adjacent
+  // months while days are known and the state continues.
+  const blockOf=(p,date)=>{
+    const w=worked(p,date);let start=date,end=date;
+    for(let prev=shiftDate(start,-1);knownDay(prev)&&worked(p,prev)===w;
+      prev=shiftDate(start,-1))start=prev;
+    for(let next=shiftDate(end,1);knownDay(next)&&worked(p,next)===w;
+      next=shiftDate(end,1))end=next;
+    return{w,start,end,len:dayNum(end)-dayNum(start)+1};
+  };
   const inMonth=p=>!p.left||p.left>=dates[0];
   const anomalies=[];
   const fullRows=(data.staff||[]).filter(p=>!p.part&&inMonth(p)).map(p=>{
     const workDays=dates.filter(d=>worked(p,d)).length;
     const restDays=dates.filter(d=>!worked(p,d)).length;
-    const hasPair=dates.some((d,i)=>i<len-1&&!worked(p,d)&&!worked(p,dates[i+1]));
-    let maxStreak=0,streakDate=null;
-    for(const d of dates)if(worked(p,d)){const st=streakEndAt(p,d);
-      if(st>maxStreak){maxStreak=st;streakDate=d}}
+    const hasPair=dates.some(d=>!worked(p,d)&&blockOf(p,d).len>=2);
+    let maxStreak=0,streakDate=null,streakEnd=null;
+    for(const d of dates)if(worked(p,d)){const b=blockOf(p,d);
+      if(b.len>maxStreak){maxStreak=b.len;streakDate=d;streakEnd=b.end}}
     const weekendWork=dates.filter(d=>{const dow=new Date(d+'T00:00').getDay();
       return (dow===0||dow===6)&&worked(p,d)}).length;
     const duty={chief:0,main:0,weekly:0};
@@ -1234,8 +1545,12 @@ function monthOverview(data,year,month,dutyMap){
       if(du.weeklyId===p.id)duty.weekly++}
     const leftMid=p.left&&p.left<dates[len-1];
     if(!hasPair&&workDays>0)anomalies.push({label:p.name+' 没有连休两天'});
-    if(maxStreak>6)anomalies.push({date:streakDate,
-      label:p.name+' 连上'+maxStreak+'天（至'+(+streakDate.slice(8))+'日）'});
+    if(maxStreak>5)anomalies.push({
+      date:streakEnd>dates[len-1]?dates[len-1]:streakEnd,
+      label:p.name+' 连上'+maxStreak+'天（'
+        +(streakEnd>dates[len-1]
+          ?'跨月至'+(+streakEnd.slice(5,7))+'月'+(+streakEnd.slice(8))+'日'
+          :'至'+(+streakEnd.slice(8))+'日')+'）'});
     if(!leftMid&&workDays!==workTarget)
       anomalies.push({label:p.name+' 上班'+workDays+'天 ≠ 法定'+workTarget+'天'});
     if(hasRole(p,'it')){
@@ -1248,8 +1563,9 @@ function monthOverview(data,year,month,dutyMap){
   });
   const partRows=(data.staff||[]).filter(p=>p.part&&inMonth(p)).map(p=>{
     const workDays=dates.filter(d=>worked(p,d)).length;
-    let maxGap=0,run=0;
-    for(const d of dates){if(worked(p,d))run=0;else maxGap=Math.max(maxGap,++run)}
+    let maxGap=0;
+    for(const d of dates)if(!worked(p,d))
+      maxGap=Math.max(maxGap,blockOf(p,d).len);
     if(maxGap>=7)anomalies.push({label:p.name+'（兼职）连续'+maxGap+'天未排'});
     return{p,workDays,maxGap};
   });
@@ -2077,19 +2393,19 @@ function App(){
         const p=byId.get(id);if(!p)return null;
         const st=restingIds?0:streakEnd(date,id);
         const roles=roleNames(p);
-        return html`<div className=${'tag'+(p.part?' part':'')+(st>6?' streak':'')+tagCls(p)} key=${id}
-          style=${tagStyle(p)} title=${[roles.join(' · '),st>6?'已连上'+st+'天':''].filter(Boolean).join('，')||undefined}
+        return html`<div className=${'tag'+(p.part?' part':'')+(st>5?' streak':'')+tagCls(p)} key=${id}
+          style=${tagStyle(p)} title=${[roles.join(' · '),st>5?'已连上'+st+'天':''].filter(Boolean).join('，')||undefined}
           onPointerDown=${restView?undefined:startDrag(p,date)}
           onContextMenu=${restView?undefined:openColorPop(p)}>
           <span>${p.name}${!isRest&&!restingIds&&dutyMap.get(date)&&dutyMap.get(date).weeklyId===id?html`<span className="weekmark" title="值周">值</span>`:''}</span>
-          ${st>6&&html`<span className="streakmark">连上${st}天</span>`}
+          ${st>5&&html`<span className="streakmark">连上${st}天</span>`}
           ${!READONLY&&!restView&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
         </div>`;
       })}
     </div>`);
   }
 
-  // 排班问题汇总：本月缺总监考/主考官、连上超6天
+  // 排班问题汇总：本月缺总监考/主考官、连上超5天（跨月计数）
   const problems=[];
   if(!restView)for(let d=1;d<=len;d++){
     const date=pre+pad(d);
@@ -2100,7 +2416,7 @@ function App(){
     if(!du||du.chiefId==null)problems.push({date,label:d+'日 缺总监考'});
     if(!du||du.mainId==null)problems.push({date,label:d+'日 缺主考官'});
     for(const id of ids){const st=streakEnd(date,id);
-      if(st>6)problems.push({date,label:d+'日 '+byId.get(id).name+'连上'+st+'天'})}
+      if(st>5)problems.push({date,label:d+'日 '+byId.get(id).name+'连上'+st+'天'})}
   }
   const gotoDay=date=>{
     const el=document.querySelector('[data-date="'+date+'"]');
@@ -2149,7 +2465,7 @@ function App(){
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
       <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} onClick=${autoSchedule}>${copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量连休、连上不超过 6 天；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量上五休二（跨月接续上月末状态，值周与主考官轮换错开不相接）、连上不超过 5 天；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
@@ -2370,7 +2686,7 @@ function App(){
                   ?html`<button type="button" key=${i} className="achip" title="点击定位到这一天"
                       onClick=${()=>{setOverviewOpen(false);setTimeout(()=>gotoDay(a.date),60)}}>${a.label}</button>`
                   :html`<span key=${i} className="achip">${a.label}</span>`)]
-              :html`<span className="oklabel">本月无异常：人人有连休两天、没人连上超 6 天、上班天数合法定、总监考/主考官每天齐全。</span>`}
+              :html`<span className="oklabel">本月无异常：人人有连休两天、没人连上超 5 天、上班天数合法定、总监考/主考官每天齐全。</span>`}
           </div>
           <h3>全职（${ov.fullRows.length}人）</h3>
           <div className="ovscroll"><table className="ovtable">
@@ -2380,7 +2696,7 @@ function App(){
               <td className=${!r.leftMid&&r.workDays!==ov.workTarget?'bad':''}>${r.workDays} / ${ov.workTarget} 天</td>
               <td>${r.restDays} 天</td>
               <td className=${r.hasPair?'good':'bad'}>${r.hasPair?'有':'没有'}</td>
-              <td className=${r.maxStreak>6?'bad':''}>${r.maxStreak} 天</td>
+              <td className=${r.maxStreak>5?'bad':''}>${r.maxStreak} 天</td>
               <td>${r.weekendWork} 天</td>
               <td>${r.duty.chief} 次</td><td>${r.duty.main} 次</td><td>${r.duty.weekly} 次</td>
             </tr>`)}</tbody>
@@ -2395,7 +2711,7 @@ function App(){
               </tr>`)}</tbody>
             </table></div>
           </div>`}
-          <p className="hint">休息天数指本月没上班的天数，含休考日；连休两天含休考日相邻的休息；最长连上含上月末接续的天数。点带日期的异常可定位到那一天。</p>
+          <p className="hint">休息天数指本月没上班的天数，含休考日；连休两天、最长连上按跨月完整块计算（休息被月界切开也算连休，连上跨到上/下月按全长计，超 5 天报异常；相邻月没排班的日子不假设休息）。点带日期的异常可定位到那一天。</p>
         </div>
       </div>`})()}
     ${tutOpen&&!READONLY&&html`<div className="tutoverlay\" role="dialog" aria-modal="true" aria-label="使用教程"
