@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>排班日历</title>
 <style>
-:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.4,.64,1);color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}
 *{box-sizing:border-box;margin:0}
@@ -79,6 +79,7 @@ border-radius:999px;padding:1px 8px;font-size:11px;color:var(--mute);cursor:poin
 .wide{width:100%;margin-bottom:6px}
 summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
 @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes popIn{from{opacity:0;transform:translateY(10px) scale(.965)}to{opacity:1;transform:none}}
 ::-webkit-scrollbar{height:8px;width:8px}
 ::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
 @media(max-width:700px){body{padding:8px}#app{grid-template-columns:minmax(0,1fr)}.mainpanel{padding:6px}#staff{grid-template-columns:1fr 1fr}.day{min-height:200px;padding:2px}.day .tag{font-size:11px;padding:1px 0 1px 3px}h1{font-size:22px}}
@@ -122,6 +123,8 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 .ymwrap h1{flex:none}
 .panel .viewbtn{margin-left:auto;flex:none}
 .ymwrap.ro .viewbtn{margin-left:auto}
+.panel .viewbtn{transition:background .2s var(--ease-out),color .2s,transform .18s var(--ease-spring)}
+.panel .viewbtn:active{transform:scale(.95)}
 .panel .viewbtn.on{background:var(--acc);color:#fff;border-color:transparent;font-weight:700}
 .mainpanel.restview .day:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
 .mainpanel.restview .day.today:hover{box-shadow:inset 0 0 0 2px var(--acc)}
@@ -132,7 +135,7 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 .titlebtn:hover{background:color-mix(in srgb,var(--card) 45%,transparent)}
 .titlebtn .caret{font-size:.45em;vertical-align:middle;margin-left:6px;opacity:0;transition:opacity .15s;color:var(--mute)}
 .titlebtn:hover .caret,.titlebtn:focus-visible .caret,.titlebtn[aria-expanded="true"] .caret{opacity:1}
-.ympop{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:min(284px,calc(100vw - 56px));padding:14px;border-radius:20px;background:color-mix(in srgb,var(--card) 72%,transparent);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.25),inset 0 1px 0 rgba(255,255,255,.6);animation:fadeUp .22s ease both}
+.ympop{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:min(284px,calc(100vw - 56px));padding:14px;border-radius:20px;background:color-mix(in srgb,var(--card) 72%,transparent);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.25),inset 0 1px 0 rgba(255,255,255,.6);animation:popIn .28s var(--ease-spring) both}
 .ymhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .ymhead b{font-size:17px}
 .ymstep{width:34px;height:34px;border-radius:999px;border:1px solid color-mix(in srgb,#fff 40%,transparent);background:color-mix(in srgb,var(--card) 45%,transparent);color:inherit;font-size:18px;line-height:1;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.55)}
@@ -230,7 +233,7 @@ background:color-mix(in srgb,#fff 25%,transparent);color:inherit;vertical-align:
 .tutoverlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:16px;
 background:rgba(18,32,30,.38);backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px) saturate(140%);
 animation:fadeUp .25s ease both}
-.tutcard{width:min(440px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;padding:24px 24px 18px;border-radius:24px;position:relative;
+.tutcard{animation:popIn .38s var(--ease-spring) both;width:min(440px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;padding:24px 24px 18px;border-radius:24px;position:relative;
 background:color-mix(in srgb,var(--card) 78%,transparent);backdrop-filter:blur(28px) saturate(180%);-webkit-backdrop-filter:blur(28px) saturate(180%);
 border:1px solid color-mix(in srgb,#fff 50%,transparent);
 box-shadow:0 24px 60px rgba(20,50,45,.35),inset 0 1px 0 rgba(255,255,255,.65)}
@@ -251,7 +254,8 @@ background:color-mix(in srgb,var(--mute) 45%,transparent);transition:transform .
 border:1px solid color-mix(in srgb,#fff 45%,transparent);background:color-mix(in srgb,var(--card) 50%,transparent);
 box-shadow:inset 0 1px 1px rgba(255,255,255,.7),0 3px 10px rgba(20,50,45,.12);transition:border-color .15s,transform .1s}
 .tutbtn:hover{border-color:var(--acc)}
-.tutbtn:active{transform:scale(.97)}
+.tutbtn{transition:border-color .15s,transform .18s var(--ease-spring)}
+.tutbtn:active{transform:scale(.96)}
 .tutbtn.primary{background:var(--acc);border-color:transparent;color:#fff;font-weight:700;
 box-shadow:0 6px 18px color-mix(in srgb,var(--acc) 45%,transparent),inset 0 1px 1px rgba(255,255,255,.4)}
 .tutbtn.skip{border:0;background:none;box-shadow:none;color:var(--mute);padding:0 8px}
@@ -304,7 +308,7 @@ box-shadow:0 6px 18px color-mix(in srgb,var(--acc) 45%,transparent),inset 0 1px 
 .tag.cc{background:color-mix(in srgb,var(--c) 52%,#fff)}
 .colorpop{position:fixed;z-index:90;width:196px;padding:12px;border-radius:18px;
 background:color-mix(in srgb,var(--card) 78%,transparent);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);
-border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.28),inset 0 1px 0 rgba(255,255,255,.6);animation:fadeUp .18s ease both}
+border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.28),inset 0 1px 0 rgba(255,255,255,.6);animation:popIn .28s var(--ease-spring) both}
 .colorpop h3{font-size:13px;margin:0 0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .colorpop .cgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-bottom:10px}
 .colorpop .csw{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;cursor:pointer;
@@ -330,7 +334,7 @@ border:1px solid color-mix(in srgb,#fff 45%,transparent);background:color-mix(in
 
 .daymenu{position:fixed;z-index:90;width:196px;padding:8px;border-radius:16px;
 background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);
-border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.28),inset 0 1px 0 rgba(255,255,255,.6);animation:fadeUp .18s ease both}
+border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.28),inset 0 1px 0 rgba(255,255,255,.6);animation:popIn .28s var(--ease-spring) both}
 .daymenu h3{font-size:12.5px;color:var(--mute);margin:4px 8px 6px;font-weight:600}
 .daymenu button{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;font-size:13.5px;
 padding:8px;border-radius:10px;cursor:pointer;min-height:0}
@@ -431,6 +435,22 @@ import {createRoot} from 'react-dom/client';
 import {Glass,Button} from 'glisse';
 import htm from 'htm';
 const html=htm.bind(React.createElement);
+// Optional animation libs, dynamically imported so a CDN failure never blocks
+// the page: CSS popIn/fadeUp above is the fallback for every effect below.
+let MotionLib=null,NumberFlowComp=null;
+const REDUCED=typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(!REDUCED){
+  import('https://esm.sh/motion@12.23.24').then(m=>{MotionLib=m}).catch(()=>{});
+  import('https://esm.sh/@number-flow/react@0.5.10?external=react,react-dom')
+    .then(m=>{NumberFlowComp=m.default}).catch(()=>{});
+}
+// Rolling number (NumberFlow) for overview stats; plain number until/if the
+// lib loads. Starts at 0 so opening 月总览 rolls up to the real value.
+function RollNum({value}){
+  const [v,setV]=useState(0);
+  useEffect(()=>{const t=setTimeout(()=>setV(value),40);return()=>clearTimeout(t)},[value]);
+  return NumberFlowComp?html`<${NumberFlowComp} value=${v} />`:html`${value}`;
+}
 
 const KEY='paiban-v1',CFG='paiban-github',META='paiban-sync';
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
@@ -1943,6 +1963,7 @@ function App(){
   const [shareToken,setShareToken]=useState('');
   const [shareLink,setShareLink]=useState('');
   const [shareMsg,setShareMsg]=useState('');
+  const [shareCopied,setShareCopied]=useState(false);
   const [tutOpen,setTutOpen]=useState(()=>!READONLY&&!read(TUT_KEY));
   const [tutStep,setTutStep]=useState(0);
   const closeTut=()=>{write(TUT_KEY,true);setTutOpen(false)};
@@ -1988,6 +2009,22 @@ function App(){
     const preset=THEMES.find(x=>x.id===t.id);if(preset)return preset;
     return t.id==='custom'&&t.accLight?customTheme(t.accLight):t});
   useEffect(()=>{applyTheme(theme)},[]);
+  // Motion spring entrance for modal cards (CSS popIn already ran as fallback;
+  // this only refines it when the lib is loaded).
+  useEffect(()=>{
+    if(!MotionLib||REDUCED)return;
+    const card=document.querySelector('.tutcard');
+    if(card)MotionLib.animate(card,{opacity:[0,1],transform:['translateY(12px) scale(.965)','translateY(0px) scale(1)']},
+      {type:'spring',stiffness:340,damping:30});
+  },[overviewOpen,tutOpen,autoChoice,autoReport,syncChoice,restGate]);
+  // Motion stagger when switching 排班/休息视图 (skip first mount: CSS fadeUp covers it).
+  const restViewFirst=useRef(true);
+  useEffect(()=>{
+    if(restViewFirst.current){restViewFirst.current=false;return}
+    if(!MotionLib||REDUCED)return;
+    MotionLib.animate('.day',{opacity:[.35,1],transform:['translateY(4px)','translateY(0px)']},
+      {duration:.32,ease:[.22,1,.36,1],delay:MotionLib.stagger(0.008,{startDelay:0})});
+  },[restView]);
   const pickTheme=t=>{setTheme(t);applyTheme(t)};
   const syncRef=useRef({sha:null,ready:false,pending:false,writing:false,timer:null});
   const backupRef=useRef(null);
@@ -2558,7 +2595,7 @@ function App(){
     if(!t)return setShareMsg('请先填只读令牌。');
     const link='https://sruka.github.io/schedule-web/#view='+encodeURIComponent(t);
     setShareLink(link);setShareToken('');
-    try{await navigator.clipboard.writeText(link);setShareMsg('链接已复制，发给员工即可（只能看，不能改）。')}
+    try{await navigator.clipboard.writeText(link);setShareMsg('链接已复制，发给员工即可（只能看，不能改）。');setShareCopied(true);setTimeout(()=>setShareCopied(false),2200)}
     catch(e){setShareMsg('链接已生成，请手动复制下面的链接。')}
   };
 
@@ -2887,7 +2924,7 @@ function App(){
       <p className="hint">在 GitHub 创建一个仅限 schedule-data 仓库、Contents 只读的令牌，填在这里生成链接。链接持有者只能看排班，不能修改。</p>
       <input type="password" placeholder="只读令牌 token" aria-label="只读令牌" className="wide" autoComplete="off"
         value=${shareToken} onChange=${e=>setShareToken(e.target.value)} />
-      <${Button} type="button" className="wide" onClick=${genShare}>生成只读链接</${Button}>
+      <${Button} type="button" className="wide" onClick=${genShare}>${shareCopied?'✓ 已复制链接':'生成只读链接'}</${Button}>
       ${shareLink&&html`<input className="sharelink" readOnly aria-label="只读链接" value=${shareLink}
         onFocus=${e=>e.target.select()} />`}
       <p className="hint" role="status">${shareMsg}</p>
@@ -3133,7 +3170,7 @@ function App(){
             <button type="button" className="ovclose" aria-label="关闭月总览" autoFocus=${true}
               onClick=${()=>setOverviewOpen(false)}>×</button>
           </div>
-          <p className="ovsum">休考 <b>${ov.restCount}</b> 天 · 非休考日 <b>${ov.coverCount}</b> 天，每天 <b>${ov.headMin}–${ov.headMax}</b> 人 · 法定工作日 <b>${ov.target}</b> 天${ov.workTarget<ov.target?'（休考太多，全职最多排 '+ov.workTarget+' 天）':''}</p>
+          <p className="ovsum">休考 <b><${RollNum} value=${ov.restCount} /></b> 天 · 非休考日 <b><${RollNum} value=${ov.coverCount} /></b> 天，每天 <b>${ov.headMin}–${ov.headMax}</b> 人 · 法定工作日 <b><${RollNum} value=${ov.target} /></b> 天${ov.workTarget<ov.target?'（休考太多，全职最多排 '+ov.workTarget+' 天）':''}</p>
           <div className="ovanom">
             ${ov.anomalies.length
               ?[html`<span key="lab" className="plabel">异常 ${ov.anomalies.length} 项</span>`,
@@ -3148,7 +3185,7 @@ function App(){
             <thead><tr><th>姓名</th><th>上班 / 法定</th><th>休息</th><th>连休两天</th><th>最长连上</th><th>周末上班</th><th>总监考</th><th>主考官</th><th>值周</th></tr></thead>
             <tbody>${ov.fullRows.map(r=>html`<tr key=${r.p.id}>
               <td>${r.p.name}${r.leftMid?'（'+r.p.left.slice(5)+' 离职）':''}</td>
-              <td className=${!r.leftMid&&r.workDays!==ov.workTarget?'bad':''}>${r.workDays} / ${ov.workTarget} 天</td>
+              <td className=${!r.leftMid&&r.workDays!==ov.workTarget?'bad':''}><${RollNum} value=${r.workDays} /> / ${ov.workTarget} 天</td>
               <td>${r.restDays} 天</td>
               <td className=${r.hasPair?'good':'bad'}>${r.hasPair?'有':'没有'}</td>
               <td className=${r.maxStreak>5?'bad':''}>${r.maxStreak} 天</td>
