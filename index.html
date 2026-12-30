@@ -61,6 +61,30 @@ button{cursor:pointer}
 .wide{width:100%;margin-bottom:6px}
 #min{flex:0 0 70px}
 summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
+
+/* UI polish */
+body{transition:background .3s,color .3s}
+aside,main{box-shadow:0 2px 14px rgba(20,40,38,.08);border-radius:14px}
+button,select,input{transition:border-color .15s,background .15s,box-shadow .15s,transform .1s}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button:active{transform:scale(.97)}
+select:hover,input:hover{border-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tag{transition:transform .15s,box-shadow .15s,filter .15s}
+.tag:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(20,40,38,.18);filter:brightness(1.04)}
+.tag.sel{box-shadow:0 0 0 3px var(--acc),0 3px 8px rgba(20,40,38,.2)}
+.day{transition:background .25s,box-shadow .15s}
+.day:hover{box-shadow:inset 0 0 0 2px var(--acc)}
+.day.today{box-shadow:inset 0 0 0 2px var(--acc)}
+.day.today .num{color:var(--acc);font-weight:700}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#grid .day{animation:fadeUp .35s ease both}
+.person{animation:fadeUp .3s ease both}
+h1{letter-spacing:.02em}
+#title{transition:opacity .2s}
+::-webkit-scrollbar{height:8px;width:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -227,6 +251,7 @@ function render(){
       }
       c.onclick=()=>{if(sel&&!skip){assign(date,sel);save();render()}};
     }
+    c.style.animationDelay=(i*12)+'ms';
     cells.push(c);
   }
   $('grid').replaceChildren(...cells);
