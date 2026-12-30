@@ -184,6 +184,23 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 .person.drag-src{filter:opacity(.45)}
 /* title top margin equals left margin (panel padding) */
 .panel button.titlebtn{padding-top:0}
+/* read-only share mode */
+#app.readonly{grid-template-columns:minmax(0,1fr)}
+#app.readonly .tag{cursor:default}
+#app.readonly .tag:hover{transform:none;filter:none}
+#app.readonly .day:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.ymwrap.ro{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ymwrap.ro h1{flex:none}
+.rocontrols{display:contents}
+.rospacer{flex:1}
+.robadge{flex:none;font-size:12px;font-weight:700;color:var(--acc);border:1.5px solid var(--acc);
+border-radius:999px;padding:2px 10px;background:color-mix(in srgb,var(--card) 55%,transparent)}
+.panel .robtn{min-height:34px;font-size:13px;padding-left:14px;padding-right:14px;flex:none}
+.restlabel{font-size:11px;color:var(--mute);font-weight:700;padding:1px 8px}
+.day.rest .restlabel{background:rgba(90,105,100,.55);color:#fff;border-radius:999px}
+.roerr{margin:18px 4px;padding:18px;border-radius:16px;text-align:center;font-size:15px;
+background:color-mix(in srgb,var(--card) 60%,transparent);border:1px solid color-mix(in srgb,var(--ink) 14%,transparent)}
+.sharelink{margin-bottom:8px;font-size:12px}
 /* glass contrast */
 .day{background:color-mix(in srgb,var(--card) 55%,transparent);
   border:1px solid color-mix(in srgb,var(--ink) 16%,transparent)}
@@ -268,7 +285,14 @@ function applyTheme(t){
   write(THEME_KEY,t);
 }
 
+const VIEW_TOKEN=(()=>{try{
+  return new URLSearchParams(location.hash.replace(/^#/,'')).get('view')
+      ||new URLSearchParams(location.search).get('view')||null;
+}catch(e){return null}})();
+const READONLY=!!VIEW_TOKEN;
+
 function initialData(){
+  if(READONLY)return{staff:[],plan:{},rest:{},next:1};
   let data={staff:['张伟','王芳','李娜','刘强'].map((n,i)=>({id:i+1,name:n,h:i*83%360})),plan:{},next:5};
   try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.staff)data=s}catch(e){}
   return data;
@@ -294,11 +318,15 @@ function App(){
   const [msg,setMsg]=useState('');
   const [cloud,setCloud]=useState('');
   const [undoVisible,setUndoVisible]=useState(false);
-  const cfgRef=useRef(read(CFG));
+  const cfgRef=useRef(READONLY?null:read(CFG));
   const [owner,setOwner]=useState(cfgRef.current?.owner||'');
   const [repo,setRepo]=useState(cfgRef.current?.repo||'');
   const [token,setToken]=useState(cfgRef.current?.token||'');
   const [ghOpen,setGhOpen]=useState(false);
+  const [roState,setRoState]=useState(READONLY?'loading':'ok');
+  const [shareToken,setShareToken]=useState('');
+  const [shareLink,setShareLink]=useState('');
+  const [shareMsg,setShareMsg]=useState('');
   const [ymOpen,setYmOpen]=useState(false);
   const [pickYear,setPickYear]=useState(now.getFullYear());
   const ymRef=useRef(null);
@@ -340,6 +368,7 @@ function App(){
 
   const pushRef=useRef(null);
   const save=useCallback(()=>{
+    if(READONLY)return;
     cache();const s=syncRef.current;if(!s.ready)return;
     s.pending=true;write(META,{sha:s.sha,pending:true});status('等待保存…');
     clearTimeout(s.timer);s.timer=setTimeout(()=>pushRef.current(),2000);
@@ -350,6 +379,17 @@ function App(){
       {...opt,cache:'no-store',headers:{Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json'}});
   };
   const connect=useCallback(async()=>{
+    if(READONLY){
+      try{
+        const res=await fetch('https://api.github.com/repos/Sruka/schedule-data/contents/data.json',
+          {cache:'no-store',headers:{Authorization:'Bearer '+VIEW_TOKEN,Accept:'application/vnd.github+json'}});
+        if(!res.ok)throw new Error(res.status);
+        const file=await res.json();
+        dataRef.current=JSON.parse(decode(file.content));
+        setRoState('ok');bump();
+      }catch(e){setRoState('error')}
+      return;
+    }
     const s=syncRef.current;s.ready=false;s.sha=null;
     if(!cfgRef.current)return status('未连接 GitHub，数据只保存在本机');
     status('正在读取云端数据…');document.body.inert=true;
@@ -525,6 +565,15 @@ function App(){
     setToken('');status('已断开，数据只保存在本机');
   };
 
+  const genShare=async()=>{
+    const t=shareToken.trim();
+    if(!t)return setShareMsg('请先填只读令牌。');
+    const link='https://sruka.github.io/schedule-web/#view='+encodeURIComponent(t);
+    setShareLink(link);setShareToken('');
+    try{await navigator.clipboard.writeText(link);setShareMsg('链接已复制，发给员工即可（只能看，不能改）。')}
+    catch(e){setShareMsg('链接已生成，请手动复制下面的链接。')}
+  };
+
   const workbook=()=>{
     const y=year,m=month,pre=prefix(),week='日一二三四五六';
     const len=new Date(y,m,0).getDate(),lead=(new Date(y,m-1,1).getDay()+6)%7;
@@ -630,7 +679,7 @@ function App(){
   const byId=new Map(data.staff.map(p=>[p.id,p]));
   const pre=prefix();
   const startDrag=(p,from)=>e=>{
-    if(e.button)return;
+    if(READONLY||e.button)return;
     dragRef.current={id:p.id,from,part:!!p.part,srcEl:from?null:e.currentTarget.closest('.person'),x:e.clientX,y:e.clientY,ghost:null,name:p.name,h:p.h};
   };
   const xBtn=(label,fn)=>html`<button className="x" aria-label=${label}
@@ -669,15 +718,17 @@ function App(){
     const cls='day'+(i%7>4?' we':'')+(d<1||d>len?' other':'')+(date===today?' today':'')+(isRest?' rest':'');
     cells.push(html`<div className=${cls} key=${date} data-date=${date}
       style=${{animationDelay:(i*12)+'ms'}}
-      onClick=${()=>{if(sel&&!skipRef.current){assign(date,sel);save();bump()}}}>
+      onClick=${()=>{if(!READONLY&&sel&&!skipRef.current){assign(date,sel);save();bump()}}}>
       <div className="num">
         <span>${dt.getDate()}</span>
         <span className="hol">${holidayOf(date)}</span>
         <span>${count?count+'人':''}</span>
-        <button type="button" className="restbtn" title=${isRest?'取消休息日':'标为休息日'}
+        ${READONLY
+          ?(isRest?html`<span className="restlabel">休</span>`:'')
+          :html`<button type="button" className="restbtn" title=${isRest?'取消休息日':'标为休息日'}
           onClick=${e=>{e.stopPropagation();data.rest=data.rest||{};if(data.rest[date])delete data.rest[date];else data.rest[date]=true;save();bump()}}>
           ${isRest?'休':'标休'}
-        </button>
+        </button>`}
       </div>
       ${sortedIds(data.plan[date]||[]).map(id=>{
         const p=byId.get(id);if(!p)return null;
@@ -686,14 +737,14 @@ function App(){
           style=${{'--h':p.h}} title=${st>6?p.name+'已连上'+st+'天':undefined}
           onPointerDown=${startDrag(p,date)}>
           <span>${p.name}</span>
-          ${xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
+          ${!READONLY&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
         </div>`;
       })}
     </div>`);
   }
 
-  return html`<div id="app">
-    <${Glass} variant="regular" className="panel" style=${{borderRadius:22}}>
+  return html`<div id="app" className=${READONLY?'readonly':''}>
+    ${!READONLY&&html`<${Glass} variant="regular" className="panel" style=${{borderRadius:22}}>
       <div className="row">
         <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(-1)}>上个月</${Button}>
         <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(1)}>下个月</${Button}>
@@ -747,6 +798,14 @@ function App(){
       </details>
       <p className="hint" role="status">${cloud}</p>
       <p className="hint" role="status">${msg}</p>
+      <h2>只读分享</h2>
+      <p className="hint">在 GitHub 创建一个仅限 schedule-data 仓库、Contents 只读的令牌，填在这里生成链接。链接持有者只能看排班，不能修改。</p>
+      <input type="password" placeholder="只读令牌 token" aria-label="只读令牌" className="wide" autoComplete="off"
+        value=${shareToken} onChange=${e=>setShareToken(e.target.value)} />
+      <${Button} type="button" className="wide" onClick=${genShare}>生成只读链接</${Button}>
+      ${shareLink&&html`<input className="sharelink" readOnly aria-label="只读链接" value=${shareLink}
+        onFocus=${e=>e.target.select()} />`}
+      <p className="hint" role="status">${shareMsg}</p>
       <h2>主题色</h2>
       <div className="swatches">
         ${THEMES.map(t=>html`<button type="button" key=${t.id} aria-label=${'主题色'+t.name} title=${t.name}
@@ -757,11 +816,16 @@ function App(){
           value=${theme.id==='custom'?theme.accLight:'#0f766e'}
           onInput=${e=>pickTheme(customTheme(e.target.value))} />
       </div>
-    </${Glass}>
+    </${Glass}>`}
     <${Glass} variant="regular" className="panel mainpanel" style=${{borderRadius:22}} ref=${mainRef}>
-      <div className="ymwrap" ref=${ymRef}>
+      <div className=${'ymwrap'+(READONLY?' ro':'')} ref=${ymRef}>
         <h1><button type="button" className="titlebtn" aria-haspopup="dialog" aria-expanded=${ymOpen}
           title="选择年月" onClick=${()=>{setPickYear(year);setYmOpen(o=>!o)}}>${year}年${month}月<span className="caret">▾</span></button></h1>
+        ${READONLY&&html`<span className="rocontrols"><span className="robadge">只读</span><span className="rospacer"></span>
+          <${Button} type="button" className="robtn" onClick=${()=>shiftMonth(-1)}>上个月</${Button}>
+          <${Button} type="button" className="robtn" onClick=${()=>shiftMonth(1)}>下个月</${Button}>
+          <${Button} type="button" className="robtn" onClick=${exportExcel}>导出 Excel</${Button}>
+          <${Button} type="button" className="robtn" onClick=${exportImg}>导出图片</${Button}></span>`}
         ${ymOpen&&html`<div className="ympop" role="dialog" aria-label="选择年月">
           <div className="ymhead">
             <button type="button" className="ymstep" aria-label="上一年" onClick=${()=>setPickYear(y=>y-1)}>‹</button>
@@ -776,10 +840,12 @@ function App(){
           <button type="button" className="ymtoday" onClick=${()=>{setYear(now.getFullYear());setMonth(now.getMonth()+1);disarm();setYmOpen(false)}}>回到本月</button>
         </div>`}
       </div>
-      <div className="calwrap">
+      ${READONLY&&roState==='loading'&&html`<div className="roerr">正在加载排班…</div>`}
+      ${READONLY&&roState==='error'&&html`<div className="roerr">链接无效或已过期，请向排班负责人索取新的只读链接。</div>`}
+      ${(!READONLY||roState==='ok')&&html`<div className="calwrap">
         <div className="week">${'一二三四五六日'.split('').map(w=>html`<div key=${w}>${w}</div>`)}</div>
         <div id="grid">${cells}</div>
-      </div>
+      </div>`}
     </${Glass}>
   </div>`;
 }
