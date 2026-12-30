@@ -427,52 +427,104 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
   // work[f][d] boolean; store-rest days always false.
   const chiefFull=full.map((p,f)=>hasRole(p,'chief')?f:-1).filter(f=>f>=0);
   const mainFull=full.map((p,f)=>hasRole(p,'main')?f:-1).filter(f=>f>=0);
+  const isChief=full.map(p=>hasRole(p,'chief')),isMain=full.map(p=>hasRole(p,'main'));
   const meanHead=coverDays.length?F*workTarget/coverDays.length:0;
-  const evaluate=work=>{
-    let cost=0;
-    for(const d of coverDays){
-      const chiefIds=[],mainIds=[];
-      let head=0;
-      for(let f=0;f<F;f++)if(work[f][d])head++;
-      // Even daily headcount: strong variance penalty (a single swap
-      // changes this by far less than the 10000 uncovered penalty, so
-      // coverage still wins), plus a heavy charge for an empty day.
-      cost+=(head-meanHead)*(head-meanHead)*20;
-      if(!head)cost+=20000; // empty non-休考 day: worse than uncovered
-      for(const f of chiefFull)if(work[f][d])chiefIds.push(full[f].id);
-      for(const f of mainFull)if(work[f][d])mainIds.push(full[f].id);
-      if(!chiefIds.some(c=>mainIds.some(m=>m!==c)))cost+=10000;
+  const personCost=row=>{
+    let cost=0,run=0,restRun=0,weekendWork=0;
+    const flushRest=()=>{
+      if(!restRun)return;
+      cost+=restRun===1?6:restRun===2?-20:restRun===3?12:12+(restRun-3)*25;
+      restRun=0;
+    };
+    for(let d=0;d<len;d++){
+      if(row[d]){
+        flushRest();run++;
+        if(isWeekend[d])weekendWork++;
+        if(run>6)cost+=80+(run-6)*40;
+      }else{
+        if(run>0&&run<3&&d<len-1)cost+=4;
+        run=0;restRun++;
+        if(isWeekend[d]||isHoliday[d])cost-=3;
+      }
     }
-    for(let f=0;f<F;f++){
-      let run=0,restRun=0,weekendWork=0;
-      const flushRest=()=>{
-        if(!restRun)return;
-        cost+=restRun===1?6:restRun===2?-20:restRun===3?12:12+(restRun-3)*25;
-        restRun=0;
-      };
-      for(let d=0;d<len;d++){
-        if(work[f][d]){
-          flushRest();run++;
-          if(isWeekend[d])weekendWork++;
-          if(run>6)cost+=80+(run-6)*40;
-        }else{
-          if(run>0&&run<3&&d<len-1)cost+=4;
-          run=0;restRun++;
-          if(isWeekend[d]||isHoliday[d])cost-=3;
+    flushRest();
+    return cost+weekendWork*weekendWork*0.6;
+  };
+  const headOf=(work,d)=>{let h=0;for(let f=0;f<F;f++)if(work[f][d])h++;return h};
+  const coveredDay=(work,d)=>{
+    let chiefOn=0,mainOn=0,bothOn=0;
+    for(let f=0;f<F;f++)if(work[f][d]){
+      if(isChief[f])chiefOn++;
+      if(isMain[f])mainOn++;
+      if(isChief[f]&&isMain[f])bothOn++;
+    }
+    return !!(chiefOn&&mainOn&&!(chiefOn===1&&mainOn===1&&bothOn===1));
+  };
+  // Deterministic balancing repair: while daily headcount spread > 1,
+  // move one person's rest from a low-headcount day to a high-headcount
+  // day (counts per person stay exact). Such a person always exists
+  // when spread > 1 (low day has more people resting). Candidates are
+  // scored by coverage loss first, then personal rest-shape/streak
+  // cost, so coverage is preserved whenever a candidate allows it.
+  // This guarantees spread <= 1 unless every balancing swap would
+  // lose chief/main coverage (coverage wins in that case).
+  const balanceRepair=work=>{
+    for(let iter=0;iter<400;iter++){
+      const counts=coverDays.map(d=>headOf(work,d));
+      const mn=Math.min(...counts),mx=Math.max(...counts);
+      if(mx-mn<=1)return work;
+      const loDays=coverDays.filter((d,i)=>counts[i]<=Math.floor(meanHead));
+      const hiDays=coverDays.filter((d,i)=>counts[i]>=Math.ceil(meanHead));
+      let bestMove=null,bestScore=Infinity;
+      for(const a of loDays)for(const b of hiDays){
+        if(a===b)continue;
+        const covBefore=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
+        for(let f=0;f<F;f++){
+          if(work[f][a]||!work[f][b])continue; // resting a, working b
+          const before=personCost(work[f]);
+          work[f][a]=true;work[f][b]=false;
+          const covAfter=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
+          const ca=headOf(work,a),cb=headOf(work,b);
+          const varDelta=((ca-meanHead)**2+(cb-meanHead)**2
+            -(ca-1-meanHead)**2-(cb+1-meanHead)**2)*500;
+          const score=(covBefore-covAfter)*30000+varDelta+(personCost(work[f])-before);
+          work[f][a]=false;work[f][b]=true;
+          if(score<bestScore){bestScore=score;bestMove={f,a,b,loss:covBefore-covAfter}}
         }
       }
-      flushRest();
-      cost+=weekendWork*weekendWork*0.6;
+      if(!bestMove||bestMove.loss>0)return work; // coverage wins
+      work[bestMove.f][bestMove.a]=true;
+      work[bestMove.f][bestMove.b]=false;
     }
-    for(const holders of[chiefFull,mainFull]){
-      if(holders.length<2)continue;
-      const credit=new Map(holders.map(f=>[f,0]));
-      for(const d of coverDays){
-        let on=0;for(const f of holders)if(work[f][d])on++;
-        if(on)for(const f of holders)if(work[f][d])credit.set(f,credit.get(f)+1/on);
+    return work;
+  };
+  const evaluate=work=>{
+    let cost=0;
+    const chiefOnArr={},mainOnArr={};
+    for(const d of coverDays){
+      let head=0,chiefOn=0,mainOn=0,bothOn=0;
+      for(let f=0;f<F;f++)if(work[f][d]){
+        head++;
+        if(isChief[f])chiefOn++;
+        if(isMain[f])mainOn++;
+        if(isChief[f]&&isMain[f])bothOn++;
       }
-      const mean=[...credit.values()].reduce((a,b)=>a+b,0)/holders.length;
-      for(const v of credit.values())cost+=(v-mean)*(v-mean)*2;
+      // Even daily headcount: strong variance penalty (a single swap
+      // changes this by far less than the 30000 uncovered penalty, so
+      // coverage still wins), plus a heavy charge for an empty day.
+      cost+=(head-meanHead)*(head-meanHead)*500;
+      if(!head)cost+=60000; // empty non-休考 day: worse than uncovered
+      if(!(chiefOn&&mainOn&&!(chiefOn===1&&mainOn===1&&bothOn===1)))cost+=30000;
+      chiefOnArr[d]=chiefOn;mainOnArr[d]=mainOn;
+    }
+    for(let f=0;f<F;f++)cost+=personCost(work[f]);
+    for(const [holders,onArr] of[[chiefFull,chiefOnArr],[mainFull,mainOnArr]]){
+      if(holders.length<2)continue;
+      const credits=holders.map(f=>{
+        let c=0;for(const d of coverDays)if(work[f][d]&&onArr[d])c+=1/onArr[d];return c;
+      });
+      const mean=credits.reduce((a,b)=>a+b,0)/holders.length;
+      for(const v of credits)cost+=(v-mean)*(v-mean)*2;
     }
     return cost;
   };
@@ -508,14 +560,69 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
     return work;
   };
 
+  // Balanced initial construction: daily rest quota differs by at most
+  // one (extra quota on weekend/holiday cover days first), persons are
+  // picked round-robin by remaining rest need, preferring to continue
+  // a rest pair and avoiding resting the only chief/main available.
+  const initialBalanced=phase=>{
+    const work=full.map(()=>Array(len).fill(false));
+    for(const d of coverDays)for(let f=0;f<F;f++)work[f][d]=true;
+    if(!F||!coverDays.length)return work;
+    const totalRest=F*restNeed,base=Math.floor(totalRest/coverDays.length);
+    let extra=totalRest-base*coverDays.length;
+    const quota=new Map(coverDays.map(d=>[d,base]));
+    const extraOrder=[...coverDays].sort((a,b)=>
+      ((isWeekend[b]||isHoliday[b])-(isWeekend[a]||isHoliday[a]))||a-b);
+    for(const d of extraOrder){if(extra<=0)break;quota.set(d,base+1);extra--}
+    const remaining=Array(F).fill(restNeed);
+    coverDays.forEach((d,idx)=>{
+      const daysLeft=coverDays.length-idx;
+      const must=[],cand=[];
+      for(let f=0;f<F;f++){
+        if(remaining[f]<=0)continue;
+        (remaining[f]>=daysLeft?must:cand).push(f);
+      }
+      const restRunOf=f=>{let r=0;for(let x=d-1;x>=0&&!work[f][x]&&!storeRest[x];x--)r++;return r};
+      const score=f=>{
+        let sc=remaining[f]*10+((f+phase)%Math.max(F,1))*0.01;
+        const rr=restRunOf(f);
+        if(rr===1)sc+=6;else if(rr>=2)sc-=8;
+        if(isWeekend[d]||isHoliday[d])sc+=2;
+        // avoid resting a scarce role holder if others can rest instead
+        if(hasRole(full[f],'chief')&&chiefFull.filter(g=>work[g][d]).length<=1)sc-=15;
+        if(hasRole(full[f],'main')&&mainFull.filter(g=>work[g][d]).length<=1)sc-=15;
+        return sc;
+      };
+      cand.sort((a,b)=>score(b)-score(a));
+      const pick=[...must,...cand].slice(0,Math.max(quota.get(d),must.length));
+      for(const f of pick){work[f][d]=false;remaining[f]--}
+    });
+    // Fix any per-person count drift from must-overflow days.
+    for(let f=0;f<F;f++){
+      let guard=0;
+      while(remaining[f]>0&&guard++<100){
+        const wd=coverDays.filter(d=>work[f][d]);
+        if(!wd.length)break;
+        work[f][wd[wd.length-1]]=false;remaining[f]--;
+      }
+      guard=0;
+      while(remaining[f]<0&&guard++<100){
+        const rd=coverDays.filter(d=>!work[f][d]);
+        if(!rd.length)break;
+        work[f][rd[0]]=true;remaining[f]++;
+      }
+    }
+    return balanceRepair(work);
+  };
+
   let best=null,bestCost=Infinity;
   if(F&&restNeed>0&&restNeed<coverDays.length){
     let seed=(year*372+month*31+active.reduce((a,p)=>a+p.id*7,0))>>>0;
     const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
-    for(let restart=0;restart<(F>8?2:3);restart++){
-      const work=initialWork(restart*2);
+    for(let restart=0;restart<(F>8?3:4);restart++){
+      const work=restart<2?initialBalanced(restart):balanceRepair(initialWork(restart*2));
       let cost=evaluate(work);
-      const iters=F>8?14000:18000;
+      const iters=F>8?16000:22000;
       for(let i=0;i<iters;i++){
         const f=Math.floor(rand()*F);
         let rd=-1,wd=-1;
@@ -526,14 +633,19 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
         if(rd<0||wd<0)continue;
         work[f][rd]=true;work[f][wd]=false;
         const next=evaluate(work);
-        const temp=26*Math.pow(0.4/26,i/iters);
+        const temp=70*Math.pow(0.8/70,i/iters);
         if(next<=cost||rand()<Math.exp(-(next-cost)/temp))cost=next;
         else{work[f][rd]=false;work[f][wd]=true}
       }
-      if(cost<bestCost){bestCost=cost;best=work.map(r=>[...r])}
+      balanceRepair(work);cost=evaluate(work);
+      const counts=coverDays.map(d=>headOf(work,d));
+      const spread=counts.length?Math.max(...counts)-Math.min(...counts):0;
+      const unmetN=coverDays.filter(d=>!coveredDay(work,d)).length;
+      const key=unmetN*1e7+Math.max(0,spread-1)*1e6+cost;
+      if(key<bestCost){bestCost=key;best=work.map(r=>[...r])}
     }
   }else{
-    best=initialWork(0);bestCost=evaluate(best);
+    best=balanceRepair(initialWork(0));bestCost=evaluate(best);
   }
 
   const assignments={},unmet=[];
