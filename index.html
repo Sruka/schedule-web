@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>排班日历</title>
 <style>
-:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
+:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#a8d8cf 0%,#cfe8dd 35%,#f3e9d2 70%,#f6d9c8 100%);--grad-dark:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}
 *{box-sizing:border-box;margin:0}
@@ -160,62 +160,6 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 @media(max-width:700px){.panel button.titlebtn{font-size:22px}}
 
 .panel button.swatch,.panel input.swatch{width:30px;height:30px;min-height:0;min-width:0;flex:0 0 30px;aspect-ratio:1;border-radius:50%;padding:0}
-
-/* === UI improvements round: fit screen, sticky, contrast, hierarchy, states === */
-#app{grid-template-columns:280px minmax(0,1fr)}
-/* 1. one month fits desktop viewport */
-.day{min-height:clamp(108px,calc((100vh - 205px)/var(--rows,5)),190px)}
-/* 2. sticky sidebar + weekday header + title */
-@media(min-width:701px){
-  #app>.panel:first-child{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain}
-}
-@media(min-width:1101px){
-  .mainpanel{overflow:visible}
-  .calwrap{overflow:visible}
-  .calwrap .week{position:sticky;top:12px;z-index:5;border-radius:16px 16px 0 0;
-    background:color-mix(in srgb,var(--card) 78%,transparent);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%)}
-  .ymwrap{position:sticky;top:12px;z-index:6}
-}
-/* 3. glass contrast */
-.day{background:color-mix(in srgb,var(--card) 55%,transparent);
-  border:1px solid color-mix(in srgb,var(--ink) 16%,transparent)}
-.day.we{background:color-mix(in srgb,var(--acc) 8%,color-mix(in srgb,var(--card) 50%,transparent))}
-.calwrap{border-color:color-mix(in srgb,var(--ink) 14%,transparent)}
-.calwrap .week{background:color-mix(in srgb,var(--card) 55%,transparent);color:var(--ink);font-weight:600}
-/* 4. button hierarchy */
-.panel button.primary{background:var(--acc)!important;color:#fff!important;border-color:transparent!important;
-  box-shadow:0 4px 14px color-mix(in srgb,var(--acc) 45%,transparent),inset 0 1px 0 rgba(255,255,255,.35)!important}
-.panel button.primary *{color:#fff!important}
-.panel button.primary:hover{filter:brightness(1.08)}
-.panel button.danger{background:color-mix(in srgb,#dc2626 10%,var(--card))!important;color:#c62828!important;
-  border-color:color-mix(in srgb,#dc2626 30%,transparent)!important}
-.panel button.danger *{color:#c62828!important}
-.panel button.danger:hover{background:color-mix(in srgb,#dc2626 16%,var(--card))!important}
-.panel button.danger.armed{background:#c62828!important;color:#fff!important;border-color:transparent!important}
-.panel button.danger.armed *{color:#fff!important}
-/* 6. state distinction */
-.day.today{background:color-mix(in srgb,var(--acc) 13%,color-mix(in srgb,var(--card) 55%,transparent));
-  box-shadow:inset 0 0 0 1.5px var(--acc),inset 0 1px 0 rgba(255,255,255,.45)}
-.todaybadge{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:6px;
-  border-radius:50%;background:var(--acc);color:#fff;font-size:11px;font-weight:700;vertical-align:2px;
-  box-shadow:0 2px 6px color-mix(in srgb,var(--acc) 50%,transparent)}
-.day:hover{background:color-mix(in srgb,var(--card) 72%,transparent);
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 55%,transparent),inset 0 1px 0 rgba(255,255,255,.45)}
-.day.today:hover{background:color-mix(in srgb,var(--acc) 16%,color-mix(in srgb,var(--card) 60%,transparent));
-  box-shadow:inset 0 0 0 1.5px var(--acc)}
-.day.we .num>span:first-child{color:var(--acc)}
-.day.other{opacity:.45;filter:saturate(.55)}
-.day.other:hover{opacity:.72}
-.day.rest{background:rgba(110,125,120,.24)}
-/* title aligns with calwrap left edge */
-.panel button.titlebtn{margin-left:0;padding-left:0}
-/* mobile: scrollable, reasonable cells */
-@media(max-width:700px){
-  #app{grid-template-columns:minmax(0,1fr)}
-  .day{min-height:150px}
-}
-
-.panel button.copybtn.armed,.panel button.copybtn:active{border-color:var(--acc)!important;color:var(--acc)!important}
 </style>
 <script type="importmap">
 {"imports":{
@@ -266,27 +210,27 @@ const decode=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,''
 const THEME_KEY='paiban-theme';
 const THEMES=[
  {id:'teal',name:'青绿',accLight:'#0f766e',accDark:'#2dd4bf',sw:'#14b8a6',
-  gradLight:'linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%)',
-  gradDark:'linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)'},
+  gradLight:'linear-gradient(135deg,#a8d8cf 0%,#cfe8dd 35%,#f3e9d2 70%,#f6d9c8 100%)',
+  gradDark:'linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)'},
  {id:'blue',name:'蓝',accLight:'#2563eb',accDark:'#60a5fa',sw:'#3b82f6',
-  gradLight:'linear-gradient(135deg,#c3d6f2 0%,#dbe7f7 40%,#e8edf2 75%,#eef0f2 100%)',
-  gradDark:'linear-gradient(135deg,#101c2c 0%,#16263c 45%,#1b2733 80%,#1e2930 100%)'},
+  gradLight:'linear-gradient(135deg,#a9c8f5 0%,#cfe2fb 35%,#e3ecf7 70%,#f3e2d8 100%)',
+  gradDark:'linear-gradient(135deg,#0a1a33 0%,#12294d 40%,#1d2440 75%,#2c2030 100%)'},
  {id:'purple',name:'紫',accLight:'#7c3aed',accDark:'#a78bfa',sw:'#8b5cf6',
-  gradLight:'linear-gradient(135deg,#d3c8f0 0%,#e4ddf5 40%,#ede9f0 75%,#f0eeec 100%)',
-  gradDark:'linear-gradient(135deg,#1a1626 0%,#241d38 45%,#28222e 80%,#2a262c 100%)'},
+  gradLight:'linear-gradient(135deg,#c9b8f5 0%,#e2d7fb 35%,#f3e2ee 70%,#f8dcc8 100%)',
+  gradDark:'linear-gradient(135deg,#1c1033 0%,#2a1a4d 40%,#33203f 75%,#33202a 100%)'},
  {id:'pink',name:'粉',accLight:'#db2777',accDark:'#f472b6',sw:'#ec4899',
-  gradLight:'linear-gradient(135deg,#f0c9da 0%,#f6dde8 40%,#f3ecec 75%,#f2efec 100%)',
-  gradDark:'linear-gradient(135deg,#26161e 0%,#36202c 45%,#2e222c 80%,#2c262a 100%)'},
+  gradLight:'linear-gradient(135deg,#f5b8d0 0%,#fad7e6 35%,#fdeeda 70%,#f6d9c8 100%)',
+  gradDark:'linear-gradient(135deg,#33101f 0%,#4d1a30 40%,#3a2038 75%,#2c2030 100%)'},
  {id:'orange',name:'橙',accLight:'#ea580c',accDark:'#fb923c',sw:'#f97316',
-  gradLight:'linear-gradient(135deg,#f2d7bc 0%,#f6e6d2 40%,#f1eee4 75%,#eef0ea 100%)',
-  gradDark:'linear-gradient(135deg,#261a10 0%,#38261a 45%,#2e2822 80%,#282a26 100%)'},
+  gradLight:'linear-gradient(135deg,#f8cfa8 0%,#fbe3c8 35%,#f3ecd2 70%,#d8ecd9 100%)',
+  gradDark:'linear-gradient(135deg,#331a08 0%,#4d2a12 40%,#3a2a20 75%,#20302a 100%)'},
  {id:'gray',name:'灰',accLight:'#4b5563',accDark:'#9ca3af',sw:'#6b7280',
-  gradLight:'linear-gradient(135deg,#ccd3d8 0%,#e0e5e8 40%,#ebecea 75%,#efefed 100%)',
-  gradDark:'linear-gradient(135deg,#171b1f 0%,#21282d 45%,#24282c 80%,#272a2c 100%)'},
+  gradLight:'linear-gradient(135deg,#c3cbd1 0%,#dde3e7 35%,#eceae4 70%,#e3dcd2 100%)',
+  gradDark:'linear-gradient(135deg,#14181c 0%,#1f262c 40%,#26242e 75%,#2a2422 100%)'},
 ];
 const customTheme=c=>({id:'custom',name:'自定义',accLight:c,accDark:c,sw:c,
-  gradLight:'linear-gradient(135deg,color-mix(in srgb,'+c+' 26%,#fff) 0%,color-mix(in srgb,'+c+' 13%,#fff) 42%,#eef0ec 78%,color-mix(in srgb,'+c+' 10%,#f2f2ee) 100%)',
-  gradDark:'linear-gradient(135deg,color-mix(in srgb,'+c+' 20%,#101216) 0%,color-mix(in srgb,'+c+' 11%,#14161c) 48%,#20242a 80%,#232629 100%)'});
+  gradLight:'linear-gradient(135deg,color-mix(in srgb,'+c+' 45%,#fff) 0%,color-mix(in srgb,'+c+' 22%,#fff) 40%,#f3e9d2 75%,color-mix(in srgb,'+c+' 28%,#f6d9c8) 100%)',
+  gradDark:'linear-gradient(135deg,color-mix(in srgb,'+c+' 30%,#000) 0%,color-mix(in srgb,'+c+' 18%,#0c0c14) 45%,#241f30 78%,#2c2028 100%)'});
 function applyTheme(t){
   const r=document.documentElement.style;
   r.setProperty('--acc-light',t.accLight);r.setProperty('--acc-dark',t.accDark);
@@ -313,7 +257,6 @@ function App(){
   const [month,setMonth]=useState(now.getMonth()+1);
   const [sel,setSel]=useState(null);
   const [armed,setArmed]=useState(false);
-  const [copyArmed,setCopyArmed]=useState(null);
   const [sureId,setSureId]=useState(null);
   const [name,setName]=useState('');
   const [kind,setKind]=useState('');
@@ -329,10 +272,7 @@ function App(){
   const [ymOpen,setYmOpen]=useState(false);
   const [pickYear,setPickYear]=useState(now.getFullYear());
   const ymRef=useRef(null);
-  const [theme,setTheme]=useState(()=>{const t=read(THEME_KEY);if(!t)return THEMES[0];
-    const preset=THEMES.find(x=>x.id===t.id);if(preset)return preset;
-    return t.id==='custom'&&t.accLight?customTheme(t.accLight):t});
-  useEffect(()=>{applyTheme(theme)},[]);
+  const [theme,setTheme]=useState(()=>read(THEME_KEY)||THEMES[0]);
   const pickTheme=t=>{setTheme(t);applyTheme(t)};
   const syncRef=useRef({sha:null,ready:false,pending:false,writing:false,timer:null});
   const backupRef=useRef(null);
@@ -439,7 +379,7 @@ function App(){
     return()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end)};
   },[save,bump]);
 
-  const disarm=()=>{setArmed(false);setCopyArmed(null)};
+  const disarm=()=>setArmed(false);
   const shiftMonth=d=>{const t=new Date(year,month-1+d,1);setYear(t.getFullYear());setMonth(t.getMonth()+1);disarm()};
   useEffect(()=>{
     if(!ymOpen)return;
@@ -456,7 +396,7 @@ function App(){
     setName('');save();bump();
   };
   const clearMonth=()=>{
-    if(!armed){setArmed(true);setCopyArmed(null);return}
+    if(!armed){setArmed(true);return}
     for(const d in data.plan)if(d.startsWith(prefix()))delete data.plan[d];
     disarm();save();bump();
   };
@@ -486,26 +426,12 @@ function App(){
     }
     setCopymsg('已覆盖 '+targets.length+' 天的排班。');setUndoVisible(true);save();bump();
   };
-  const doCopyPrev=()=>{const w=monday();copyWeek(plus(w,-7),Array.from({length:7},(_,i)=>[key(plus(w,i)),i]))};
-  const doCopyFill=()=>{
+  const copyPrev=()=>{const w=monday();copyWeek(plus(w,-7),Array.from({length:7},(_,i)=>[key(plus(w,i)),i]))};
+  const copyFill=()=>{
     const w=monday(),t=[];
     for(let n=7;n<49;n++){const date=key(plus(w,n));if(date.startsWith(prefix()))t.push([date,n%7])}
     copyWeek(w,t);
   };
-  const copyPrev=()=>{
-    if(copyArmed!=='prev'){setCopyArmed('prev');setArmed(false);return}
-    setCopyArmed(null);doCopyPrev();
-  };
-  const copyFill=()=>{
-    if(copyArmed!=='fill'){setCopyArmed('fill');setArmed(false);return}
-    setCopyArmed(null);doCopyFill();
-  };
-  useEffect(()=>{
-    if(!copyArmed&&!armed)return;
-    const onDown=e=>{if(!e.target.closest('.copybtn')&&!e.target.closest('.danger'))disarm()};
-    document.addEventListener('pointerdown',onDown);
-    return ()=>document.removeEventListener('pointerdown',onDown);
-  },[copyArmed,armed]);
   const undo=()=>{Object.assign(data.plan,backupRef.current);backupRef.current=null;setUndoVisible(false);setCopymsg('已撤销。');save();bump()};
 
   const link=()=>{
@@ -625,10 +551,9 @@ function App(){
   };
 
   const lead=(new Date(year,month-1,1).getDay()+6)%7,len=new Date(year,month,0).getDate();
-  const rows=Math.ceil((lead+len)/7);
   const today=key(new Date());
   const cells=[];
-  for(let i=0;i<rows*7;i++){
+  for(let i=0;i<Math.ceil((lead+len)/7)*7;i++){
     const d=i-lead+1,dt=new Date(year,month-1,d),date=key(dt);
     const count=(data.plan[date]||[]).filter(id=>byId.has(id)).length;
     const isRest=!!(data.rest&&data.rest[date]);
@@ -637,7 +562,7 @@ function App(){
       style=${{animationDelay:(i*12)+'ms'}}
       onClick=${()=>{if(sel&&!skipRef.current){assign(date,sel);save();bump()}}}>
       <div className="num">
-        <span>${dt.getDate()}${date===today?html`<span className="todaybadge">今</span>`:''}</span>
+        <span>${dt.getDate()}</span>
         <span className="hol">${holidayOf(date)}</span>
         <span>${count?count+'人':''}</span>
         <button type="button" className="restbtn" title=${isRest?'取消休息日':'标为休息日'}
@@ -678,20 +603,20 @@ function App(){
         <input placeholder="输入姓名" maxLength=${12} aria-label="新员工姓名" value=${name}
           onChange=${e=>setName(e.target.value)}
           onKeyDown=${e=>{if(e.key==='Enter'&&!e.isComposing)add()}} />
-        <${Button} type="button" className="primary" onClick=${add}>添加</${Button}>
+        <${Button} type="button" onClick=${add}>添加</${Button}>
       </div>
       <p className="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。</p>
       <div className="row btnrow">
         <${Button} type="button" onClick=${exportExcel}>导出 Excel</${Button}>
         <${Button} type="button" onClick=${exportImg}>导出图片</${Button}>
-        <${Button} type="button" className=${'danger'+(armed?' armed':'')} destructive=${armed} style=${armed?{flex:'1 1 100%',order:-1}:undefined} onClick=${clearMonth}>${armed?'再点一次确认清空':'清空本月'}</${Button}>
+        <${Button} type="button" destructive=${armed} style=${armed?{flex:'1 1 100%',order:-1}:undefined} onClick=${clearMonth}>${armed?'再点一次确认清空':'清空本月'}</${Button}>
       </div>
       <h2>复制排班</h2>
-      <select id="week" aria-label="选择周" value=${weekValue} onChange=${e=>{setWeekSel(e.target.value);disarm()}}>
+      <select id="week" aria-label="选择周" value=${weekValue} onChange=${e=>setWeekSel(e.target.value)}>
         ${weekOpts.map(o=>html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
       </select>
-      <${Button} type="button" className=${'wide copybtn'+(copyArmed==='prev'?' armed':'')} onClick=${copyPrev}>${copyArmed==='prev'?'再点一次确认复制':'把上一周复制到这周'}</${Button}>
-      <${Button} type="button" className=${'wide copybtn'+(copyArmed==='fill'?' armed':'')} onClick=${copyFill}>${copyArmed==='fill'?'再点一次确认复制':'用这周铺满本月后面几周'}</${Button}>
+      <${Button} type="button" className="wide" onClick=${copyPrev}>把上一周复制到这周</${Button}>
+      <${Button} type="button" className="wide" onClick=${copyFill}>用这周铺满本月后面几周</${Button}>
       ${undoVisible&&html`<${Button} type="button" className="wide" onClick=${undo}>撤销刚才的复制</${Button}>`}
       <p className="hint" role="status">${copymsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
@@ -742,7 +667,7 @@ function App(){
           <button type="button" className="ymtoday" onClick=${()=>{setYear(now.getFullYear());setMonth(now.getMonth()+1);disarm();setYmOpen(false)}}>回到本月</button>
         </div>`}
       </div>
-      <div className="calwrap" style=${{ '--rows':rows }}>
+      <div className="calwrap">
         <div className="week">${'一二三四五六日'.split('').map(w=>html`<div key=${w}>${w}</div>`)}</div>
         <div id="grid">${cells}</div>
       </div>
