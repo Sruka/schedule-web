@@ -354,6 +354,32 @@ border:1px solid color-mix(in srgb,#c0392b 45%,transparent);background:color-mix
 .panel button.pchip:hover{background:color-mix(in srgb,#c0392b 16%,transparent)}
 .day.flash{box-shadow:inset 0 0 0 3px #c0392b}
 .streakmark{flex:none;font-size:10px;font-weight:700;color:#c0392b}
+
+/* month overview */
+.ovcard{width:min(880px,100%)}
+.ovhead{display:flex;align-items:center;gap:10px;position:relative}
+.ovhead h2{flex:1}
+.ovclose{flex:none;width:34px;height:34px;border-radius:999px;border:1px solid color-mix(in srgb,#fff 45%,transparent);
+background:color-mix(in srgb,var(--card) 50%,transparent);color:inherit;font-size:16px;cursor:pointer;line-height:1}
+.ovclose:hover{border-color:var(--acc);color:var(--acc)}
+.ovsum{position:relative;color:var(--mute);font-size:13px;margin-bottom:12px}
+.ovsum b{color:var(--ink)}
+.ovanom{position:relative;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:14px}
+.ovanom .plabel{font-size:12.5px;font-weight:700;color:#c0392b}
+.ovanom .oklabel{font-size:13px;font-weight:700;color:var(--acc)}
+button.achip{min-height:26px;font-size:12px;padding:2px 10px;border-radius:999px;cursor:pointer;color:#c0392b;
+border:1px solid color-mix(in srgb,#c0392b 45%,transparent);background:color-mix(in srgb,#c0392b 8%,transparent)}
+button.achip:hover{background:color-mix(in srgb,#c0392b 16%,transparent)}
+span.achip{min-height:26px;font-size:12px;padding:3px 10px;border-radius:999px;color:#c0392b;
+border:1px solid color-mix(in srgb,#c0392b 45%,transparent);background:color-mix(in srgb,#c0392b 8%,transparent)}
+.ovscroll{position:relative;overflow-x:auto;margin-bottom:6px}
+.ovtable{width:100%;border-collapse:collapse;font-size:13.5px;white-space:nowrap}
+.ovtable th,.ovtable td{padding:7px 9px;text-align:center;border-bottom:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+.ovtable th{color:var(--mute);font-weight:600;font-size:12.5px}
+.ovtable td:first-child,.ovtable th:first-child{text-align:left;font-weight:600}
+.ovtable .bad{color:#c0392b;font-weight:700}
+.ovtable .good{color:var(--acc);font-weight:700}
+.ovcard h3{position:relative;font-size:14px;margin:14px 0 6px}
 </style>
 <script type="importmap">
 {"imports":{
@@ -1083,6 +1109,76 @@ function initialData(){
   return stripPartRoles(data);
 }
 
+
+// ---- 月总览 ----
+// Per-person month stats + anomaly list. 休息天数 counts non-休考 days
+// not worked; 连休两天 = any two consecutive calendar days in the month
+// not worked （休考 counts as rest). 最长连上 uses the streak ending on
+// each worked day, so a run started last month still shows in full.
+function monthOverview(data,year,month,dutyMap){
+  const len=new Date(year,month,0).getDate(),pre=year+'-'+pad(month)+'-';
+  const dates=Array.from({length:len},(_,i)=>pre+pad(i+1));
+  const isRestDay=date=>!!(data.rest&&data.rest[date]);
+  const cover=dates.filter(d=>!isRestDay(d));
+  const statutoryRest=dates.filter(d=>{const dow=new Date(d+'T00:00').getDay();
+    return dow===0||dow===6||holidayOf(d)}).length;
+  const target=len-statutoryRest,workTarget=Math.min(target,cover.length);
+  const byId=new Map((data.staff||[]).map(p=>[p.id,p]));
+  const worked=(p,date)=>(data.plan[date]||[]).includes(p.id);
+  const streakEndAt=(p,date)=>{let n=0,d=new Date(date+'T00:00');
+    while((data.plan[key(d)]||[]).includes(p.id)){n++;d.setDate(d.getDate()-1)}return n};
+  const inMonth=p=>!p.left||p.left>=dates[0];
+  const anomalies=[];
+  const fullRows=(data.staff||[]).filter(p=>!p.part&&inMonth(p)).map(p=>{
+    const workDays=dates.filter(d=>worked(p,d)).length;
+    const restDays=cover.filter(d=>!worked(p,d)).length;
+    const hasPair=dates.some((d,i)=>i<len-1&&!worked(p,d)&&!worked(p,dates[i+1]));
+    let maxStreak=0,streakDate=null;
+    for(const d of dates)if(worked(p,d)){const st=streakEndAt(p,d);
+      if(st>maxStreak){maxStreak=st;streakDate=d}}
+    const weekendWork=dates.filter(d=>{const dow=new Date(d+'T00:00').getDay();
+      return (dow===0||dow===6)&&worked(p,d)}).length;
+    const duty={chief:0,main:0,weekly:0};
+    for(const d of cover){const du=dutyMap.get(d);if(!du)continue;
+      if(du.chiefId===p.id)duty.chief++;
+      if(du.mainId===p.id)duty.main++;
+      if(du.weeklyId===p.id)duty.weekly++}
+    const leftMid=p.left&&p.left<dates[len-1];
+    if(!hasPair&&workDays>0)anomalies.push({label:p.name+' 没有连休两天'});
+    if(maxStreak>6)anomalies.push({date:streakDate,
+      label:p.name+' 连上'+maxStreak+'天（至'+(+streakDate.slice(8))+'日）'});
+    if(!leftMid&&workDays!==workTarget)
+      anomalies.push({label:p.name+' 上班'+workDays+'天 ≠ 法定'+workTarget+'天'});
+    if(hasRole(p,'it')){
+      const wkRest=cover.filter(d=>{const dow=new Date(d+'T00:00').getDay();
+        return (dow===0||dow===6)&&!worked(p,d)&&(!p.left||d<=p.left)});
+      if(wkRest.length)anomalies.push({date:wkRest[0],
+        label:p.name+'（IT）周末休息 '+wkRest.map(d=>+d.slice(8)+'日').join('、')});
+    }
+    return{p,workDays,restDays,hasPair,maxStreak,weekendWork,duty,leftMid};
+  });
+  const partRows=(data.staff||[]).filter(p=>p.part&&inMonth(p)).map(p=>{
+    const workDays=dates.filter(d=>worked(p,d)).length;
+    let maxGap=0,run=0;
+    for(const d of dates){if(worked(p,d))run=0;else maxGap=Math.max(maxGap,++run)}
+    if(maxGap>=7)anomalies.push({label:p.name+'（兼职）连续'+maxGap+'天未排'});
+    return{p,workDays,maxGap};
+  });
+  for(const d of cover){
+    const du=dutyMap.get(d),day=+d.slice(8);
+    if(!du||du.chiefId==null)anomalies.push({date:d,label:day+'日 缺总监考'});
+    if(!du||du.mainId==null)anomalies.push({date:d,label:day+'日 缺主考官'});
+    const ov=data.duty&&data.duty[d];
+    if((du&&du.weeklyId!=null&&du.weeklyId===du.mainId)
+      ||(ov&&ov.weekly!=null&&ov.weekly===ov.main))
+      anomalies.push({date:d,label:day+'日 值周与主考官同人'});
+  }
+  const heads=cover.map(d=>(data.plan[d]||[]).filter(id=>byId.has(id)).length);
+  return{len,target,workTarget,restCount:len-cover.length,coverCount:cover.length,
+    headMin:heads.length?Math.min(...heads):0,headMax:heads.length?Math.max(...heads):0,
+    fullRows,partRows,anomalies};
+}
+
 function App(){
   const nowRef=useRef(new Date());
   const now=nowRef.current;
@@ -1105,6 +1201,7 @@ function App(){
   const [restGate,setRestGate]=useState(false);
   const [dayMenu,setDayMenu]=useState(null);
   const [restView,setRestView]=useState(false);
+  const [overviewOpen,setOverviewOpen]=useState(false);
   const restViewRef=useRef(false);
   const toggleRestView=()=>{const v=!restView;restViewRef.current=v;setRestView(v);if(v){setSel(null);setDayMenu(null);setColorPop(null)}};
   const dayMenuRef=useRef(null);
@@ -1127,6 +1224,12 @@ function App(){
   const [tutStep,setTutStep]=useState(0);
   const closeTut=()=>{write(TUT_KEY,true);setTutOpen(false)};
   const openTut=()=>{setTutStep(0);setTutOpen(true)};
+  useEffect(()=>{
+    if(!overviewOpen)return;
+    const onKey=e=>{if(e.key==='Escape')setOverviewOpen(false)};
+    document.addEventListener('keydown',onKey);
+    return ()=>document.removeEventListener('keydown',onKey);
+  },[overviewOpen]);
   useEffect(()=>{
     if(!tutOpen)return;
     const onKey=e=>{if(e.key==='Escape')closeTut()};
@@ -2013,7 +2116,9 @@ function App(){
           <${Button} type="button" className="robtn" onClick=${()=>shiftMonth(1)}>下个月</${Button}>
           <${Button} type="button" className="robtn" onClick=${exportExcel}>导出 Excel</${Button}>
           <${Button} type="button" className="robtn" onClick=${exportImg}>导出图片</${Button}></span>`}
-        <${Button} type="button" className=${'robtn viewbtn'+(restView?' on':'')} aria-pressed=${restView}
+        <${Button} type="button" className="robtn viewbtn" style=${{marginLeft:'auto'}}
+          title="本月每人上班/休息/职务统计与异常汇总" onClick=${()=>setOverviewOpen(true)}>月总览</${Button}>
+        <${Button} type="button" className=${'robtn viewbtn'+(restView?' on':'')} style=${{marginLeft:0}} aria-pressed=${restView}
           title=${restView?'当前是休息视图（全职休息日历），点击返回排班视图':'查看全职休息日历'}
           onClick=${toggleRestView}>${restView?'排班视图':'休息视图'}</${Button}>
         ${ymOpen&&html`<div className="ympop" role="dialog" aria-label="选择年月">
@@ -2158,6 +2263,51 @@ function App(){
         </div>
       </div>
     </div>`}
+    ${overviewOpen&&(!READONLY||roState==='ok')&&(()=>{const ov=monthOverview(data,year,month,dutyMap);
+      return html`<div className="tutoverlay" role="dialog" aria-modal="true" aria-label="月总览"
+        onClick=${e=>{if(e.target===e.currentTarget)setOverviewOpen(false)}}>
+        <div className="tutcard ovcard">
+          <div className="ovhead">
+            <h2>${year}年${month}月总览</h2>
+            <button type="button" className="ovclose" aria-label="关闭月总览" autoFocus=${true}
+              onClick=${()=>setOverviewOpen(false)}>×</button>
+          </div>
+          <p className="ovsum">休考 <b>${ov.restCount}</b> 天 · 非休考日 <b>${ov.coverCount}</b> 天，每天 <b>${ov.headMin}–${ov.headMax}</b> 人 · 法定工作日 <b>${ov.target}</b> 天${ov.workTarget<ov.target?'（休考太多，全职最多排 '+ov.workTarget+' 天）':''}</p>
+          <div className="ovanom">
+            ${ov.anomalies.length
+              ?[html`<span key="lab" className="plabel">异常 ${ov.anomalies.length} 项</span>`,
+                ...ov.anomalies.map((a,i)=>a.date
+                  ?html`<button type="button" key=${i} className="achip" title="点击定位到这一天"
+                      onClick=${()=>{setOverviewOpen(false);setTimeout(()=>gotoDay(a.date),60)}}>${a.label}</button>`
+                  :html`<span key=${i} className="achip">${a.label}</span>`)]
+              :html`<span className="oklabel">本月无异常：人人有连休两天、没人连上超 6 天、上班天数合法定、总监考/主考官每天齐全。</span>`}
+          </div>
+          <h3>全职（${ov.fullRows.length}人）</h3>
+          <div className="ovscroll"><table className="ovtable">
+            <thead><tr><th>姓名</th><th>上班 / 法定</th><th>休息</th><th>连休两天</th><th>最长连上</th><th>周末上班</th><th>总监考</th><th>主考官</th><th>值周</th></tr></thead>
+            <tbody>${ov.fullRows.map(r=>html`<tr key=${r.p.id}>
+              <td>${r.p.name}${r.leftMid?'（'+r.p.left.slice(5)+' 离职）':''}</td>
+              <td className=${!r.leftMid&&r.workDays!==ov.workTarget?'bad':''}>${r.workDays} / ${ov.workTarget} 天</td>
+              <td>${r.restDays} 天</td>
+              <td className=${r.hasPair?'good':'bad'}>${r.hasPair?'有':'没有'}</td>
+              <td className=${r.maxStreak>6?'bad':''}>${r.maxStreak} 天</td>
+              <td>${r.weekendWork} 天</td>
+              <td>${r.duty.chief} 次</td><td>${r.duty.main} 次</td><td>${r.duty.weekly} 次</td>
+            </tr>`)}</tbody>
+          </table></div>
+          ${ov.partRows.length>0&&html`<div>
+            <h3>兼职（${ov.partRows.length}人）</h3>
+            <div className="ovscroll"><table className="ovtable">
+              <thead><tr><th>姓名</th><th>上班</th><th>最长未排</th></tr></thead>
+              <tbody>${ov.partRows.map(r=>html`<tr key=${r.p.id}>
+                <td>${r.p.name}</td><td>${r.workDays} 天</td>
+                <td className=${r.maxGap>=7?'bad':''}>连续 ${r.maxGap} 天</td>
+              </tr>`)}</tbody>
+            </table></div>
+          </div>`}
+          <p className="hint">休息天数指非休考日里没上班的天数；连休两天含休考日相邻的休息；最长连上含上月末接续的天数。点带日期的异常可定位到那一天。</p>
+        </div>
+      </div>`})()}
     ${tutOpen&&!READONLY&&html`<div className="tutoverlay\" role="dialog" aria-modal="true" aria-label="使用教程"
       onClick=${e=>{if(e.target===e.currentTarget)closeTut()}}>
       <div className="tutcard">
