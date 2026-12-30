@@ -44,7 +44,10 @@ button{cursor:pointer}
 .day .x{color:#14201f;padding:0 4px}
 .ghost{position:fixed;pointer-events:none;z-index:9;transform:translate(-50%,-120%)}
 @media(max-width:700px){body{grid-template-columns:minmax(0,1fr);padding:8px}main{padding:6px}#staff{grid-template-columns:1fr 1fr}.day{min-height:200px;padding:2px}.day .tag{font-size:11px;padding:1px 0 1px 3px}h1{font-size:22px}}
-.day.low{background:rgba(220,60,50,.13)}
+.day.rest{background:rgba(120,130,128,.18)}
+.day.rest .num{color:var(--mute)}
+.restbtn{border:1px solid var(--line);background:none;border-radius:4px;padding:0 5px;font-size:11px;color:var(--mute);cursor:pointer}
+.day.rest .restbtn{background:var(--mute);color:#fff;border-color:var(--mute)}
 .day.low .num span+span{color:#c0392b;font-weight:700}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .day.low .num span+span{color:#ff8a7e}}
 :root[data-theme=dark] .day.low .num span+span{color:#ff8a7e}
@@ -159,7 +162,11 @@ function render(){
       const date=pre+pad(d);c.dataset.date=date;
       if(date===today)c.classList.add('today');
       const num=el('div','num'),count=(data.plan[date]||[]).filter(id=>byId.has(id)).length;
-      num.append(el('span','',d),el('span','',count?count+'人':''));c.append(num);
+      const isRest=!!(data.rest&&data.rest[date]);
+      if(isRest)c.classList.add('rest');
+      const rb=el('button','restbtn',isRest?'休':'标休');rb.type='button';rb.title=isRest?'取消休息日':'标为休息日';
+      rb.onclick=e=>{e.stopPropagation();data.rest=data.rest||{};if(data.rest[date])delete data.rest[date];else data.rest[date]=true;save();render()};
+      num.append(el('span','',d),el('span','',count?count+'人':''),rb);c.append(num);
       for(const id of data.plan[date]||[]){
         const p=byId.get(id);if(!p)continue;
         const t=tagFor(p,date);
