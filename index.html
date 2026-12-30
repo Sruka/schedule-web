@@ -118,7 +118,15 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 .week{padding:8px 6px 2px}
 
 /* Year-month title picker */
-.ymwrap{position:relative;display:inline-block;margin-bottom:10px}
+.ymwrap{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.ymwrap h1{flex:none}
+.panel .viewbtn{margin-left:auto;flex:none}
+.ymwrap.ro .viewbtn{margin-left:0}
+.panel .viewbtn.on{background:var(--acc);color:#fff;border-color:transparent;font-weight:700}
+.mainpanel.restview .day:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.mainpanel.restview .day.today:hover{box-shadow:inset 0 0 0 2px var(--acc)}
+.mainpanel.restview .day .tag{cursor:default}
+.mainpanel.restview .day .tag:hover{transform:none;filter:none}
 .ymwrap h1{margin-bottom:0}
 .titlebtn{font:inherit;color:inherit;background:none;border:0;padding:2px 10px;margin-left:-10px;border-radius:12px;cursor:pointer;letter-spacing:inherit;transition:background .15s}
 .titlebtn:hover{background:color-mix(in srgb,var(--card) 45%,transparent)}
@@ -802,6 +810,9 @@ function App(){
   const [automsg,setAutomsg]=useState('');
   const [restGate,setRestGate]=useState(false);
   const [dayMenu,setDayMenu]=useState(null);
+  const [restView,setRestView]=useState(false);
+  const restViewRef=useRef(false);
+  const toggleRestView=()=>{const v=!restView;restViewRef.current=v;setRestView(v);if(v){setSel(null);setDayMenu(null);setColorPop(null)}};
   const dayMenuRef=useRef(null);
   const [clipboard,setClipboard]=useState(()=>READONLY?null:read('paiban-clipboard'));
   const [undoLabel,setUndoLabel]=useState('撤销刚才的复制');
@@ -1041,7 +1052,7 @@ function App(){
       d.ghost.remove();
       skipRef.current=true;setTimeout(()=>skipRef.current=false,0);
       d.srcEl?.classList.remove('drag-src');
-      const c=e.type==='pointerup'&&cellAt(e);
+      const c=e.type==='pointerup'&&!restViewRef.current&&cellAt(e);
       if(c){if(assign(c.dataset.date,d.id)){if(d.from&&d.from!==c.dataset.date)unassign(d.from,d.id);save();bump()}}
       else if(e.type==='pointerup'){
         const dp=dropPos(e,d);
@@ -1081,7 +1092,7 @@ function App(){
     return ()=>{document.removeEventListener('pointerdown',onDown);document.removeEventListener('keydown',onKey)};
   },[dayMenu]);
   const openDayMenu=date=>e=>{
-    if(READONLY)return;
+    if(READONLY||restView)return;
     e.preventDefault();
     setDayMenu({date,
       x:Math.max(8,Math.min(e.clientX,innerWidth-212)),
@@ -1394,33 +1405,41 @@ function App(){
   const cells=[];
   for(let i=0;i<Math.ceil((lead+len)/7)*7;i++){
     const d=i-lead+1,dt=new Date(year,month-1,d),date=key(dt);
-    const count=(data.plan[date]||[]).filter(id=>byId.has(id)).length;
+    const workingIds=sortedIds(data.plan[date]||[]).filter(id=>byId.has(id));
     const isRest=!!(data.rest&&data.rest[date]);
+    // 休息视图：非休考日显示当天休息的全职（兼职不显示）；休考日保持原样
+    const restingIds=(restView&&!isRest)
+      ?data.staff.filter(p=>!p.part&&(!p.left||date<=p.left)&&!workingIds.includes(p.id)).map(p=>p.id)
+      :null;
+    const showIds=restingIds||workingIds;
+    const count=showIds.length;
     const cls='day'+(i%7>4?' we':'')+(d<1||d>len?' other':'')+(date===today?' today':'')+(isRest?' rest':'');
     cells.push(html`<div className=${cls} key=${date} data-date=${date}
       style=${{animationDelay:(i*12)+'ms'}} onContextMenu=${openDayMenu(date)}
-      onClick=${()=>{if(!READONLY&&sel&&!skipRef.current){assign(date,sel);save();bump()}}}>
+      onClick=${()=>{if(!READONLY&&!restView&&sel&&!skipRef.current){assign(date,sel);save();bump()}}}>
       <div className="num">
         <span>${dt.getDate()}</span>
         <span className="hol">${holidayOf(date)}</span>
-        <span>${count?count+'人':''}</span>
-        ${READONLY
+        <span>${restingIds?(count?'休'+count+'人':''):(count?count+'人':'')}</span>
+        ${(READONLY||restView)
           ?(isRest?html`<span className="restlabel">休</span>`:'')
           :html`<button type="button" className="restbtn" title=${isRest?'取消休考日':'标为休考日'}
           onClick=${e=>{e.stopPropagation();data.rest=data.rest||{};if(data.rest[date])delete data.rest[date];else data.rest[date]=true;save();bump()}}>
           ${isRest?'休':'休考'}
         </button>`}
       </div>
-      ${sortedIds(data.plan[date]||[]).map(id=>{
+      ${showIds.map(id=>{
         const p=byId.get(id);if(!p)return null;
-        const st=streakEnd(date,id);
+        const st=restingIds?0:streakEnd(date,id);
         const roles=roleNames(p);
+        const topRole=ROLES.find(r=>hasRole(p,r.id)); // 徽标只显示最高优先级：总监考>主考官>IT
         return html`<div className=${'tag'+(p.part?' part':'')+(st>6?' streak':'')+tagCls(p)} key=${id}
           style=${tagStyle(p)} title=${[roles.join(' · '),st>6?'已连上'+st+'天':''].filter(Boolean).join('，')||undefined}
-          onPointerDown=${startDrag(p,date)} onContextMenu=${openColorPop(p)}>
+          onPointerDown=${restView?undefined:startDrag(p,date)}
+          onContextMenu=${restView?undefined:openColorPop(p)}>
           <span>${p.name}</span>
-          ${ROLES.filter(r=>hasRole(p,r.id)).map(r=>html`<span className="rolemark" key=${r.id}>${r.short}</span>`)}
-          ${!READONLY&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
+          ${topRole&&html`<span className="rolemark">${topRole.short}</span>`}
+          ${!READONLY&&!restView&&xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
         </div>`;
       })}
     </div>`);
@@ -1506,7 +1525,7 @@ function App(){
       </div>
       <${Button} type="button" className="wide" style=${{marginTop:14}} onClick=${openTut}>使用教程</${Button}>
     </${Glass}>`}
-    <${Glass} variant="regular" className=${'panel mainpanel'+(stuck?' stuck':'')} style=${{borderRadius:22}} ref=${mainRef}>
+    <${Glass} variant="regular" className=${'panel mainpanel'+(stuck?' stuck':'')+(restView?' restview':'')} style=${{borderRadius:22}} ref=${mainRef}>
       <div className="headsentry" ref=${sentryRef} aria-hidden="true"></div>
       <div className=${'ymwrap'+(READONLY?' ro':'')} ref=${ymRef}>
         <h1><button type="button" className="titlebtn" aria-haspopup="dialog" aria-expanded=${ymOpen}
@@ -1516,6 +1535,9 @@ function App(){
           <${Button} type="button" className="robtn" onClick=${()=>shiftMonth(1)}>下个月</${Button}>
           <${Button} type="button" className="robtn" onClick=${exportExcel}>导出 Excel</${Button}>
           <${Button} type="button" className="robtn" onClick=${exportImg}>导出图片</${Button}></span>`}
+        <${Button} type="button" className=${'robtn viewbtn'+(restView?' on':'')} aria-pressed=${restView}
+          title=${restView?'当前是休息视图（全职休息日历），点击返回排班视图':'查看全职休息日历'}
+          onClick=${toggleRestView}>${restView?'排班视图':'休息视图'}</${Button}>
         ${ymOpen&&html`<div className="ympop" role="dialog" aria-label="选择年月">
           <div className="ymhead">
             <button type="button" className="ymstep" aria-label="上一年" onClick=${()=>setPickYear(y=>y-1)}>‹</button>
