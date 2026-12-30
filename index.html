@@ -223,7 +223,7 @@ function App(){
   const [owner,setOwner]=useState(cfgRef.current?.owner||'');
   const [repo,setRepo]=useState(cfgRef.current?.repo||'');
   const [token,setToken]=useState(cfgRef.current?.token||'');
-  const [ghOpen,setGhOpen]=useState(!cfgRef.current);
+  const [ghOpen,setGhOpen]=useState(false);
   const [theme,setTheme]=useState(()=>read(THEME_KEY)||THEMES[0]);
   const pickTheme=t=>{setTheme(t);applyTheme(t)};
   const syncRef=useRef({sha:null,ready:false,pending:false,writing:false,timer:null});
@@ -542,16 +542,6 @@ function App(){
         <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(-1)}>上个月</${Button}>
         <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(1)}>下个月</${Button}>
       </div>
-      <h2>主题色</h2>
-      <div className="swatches">
-        ${THEMES.map(t=>html`<button type="button" key=${t.id} aria-label=${'主题色'+t.name} title=${t.name}
-          className=${'swatch'+(theme.id===t.id?' on':'')} style=${{background:t.sw}}
-          onClick=${()=>pickTheme(t)}></button>`)}
-        <input type="color" aria-label="自定义主题色" title="自定义"
-          className=${'swatch'+(theme.id==='custom'?' on':'')}
-          value=${theme.id==='custom'?theme.accLight:'#0f766e'}
-          onInput=${e=>pickTheme(customTheme(e.target.value))} />
-      </div>
       <h2>员工</h2>
       <div id="staff">
         ${[['全职',false],['兼职',true]].flatMap(([label,part])=>{
@@ -601,6 +591,16 @@ function App(){
       </details>
       <p className="hint" role="status">${cloud}</p>
       <p className="hint" role="status">${msg}</p>
+      <h2>主题色</h2>
+      <div className="swatches">
+        ${THEMES.map(t=>html`<button type="button" key=${t.id} aria-label=${'主题色'+t.name} title=${t.name}
+          className=${'swatch'+(theme.id===t.id?' on':'')} style=${{background:t.sw}}
+          onClick=${()=>pickTheme(t)}></button>`)}
+        <input type="color" aria-label="自定义主题色" title="自定义"
+          className=${'swatch'+(theme.id==='custom'?' on':'')}
+          value=${theme.id==='custom'?theme.accLight:'#0f766e'}
+          onInput=${e=>pickTheme(customTheme(e.target.value))} />
+      </div>
     </${Glass}>
     <${Glass} variant="regular" className="panel mainpanel" style=${{borderRadius:22}} ref=${mainRef}>
       <h1>${year}年${month}月</h1>
