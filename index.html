@@ -6,446 +6,524 @@
 <title>排班日历</title>
 <style>
 :root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc:#0f766e}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101817;--card:#19232221;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:#2dd4bf}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:#2dd4bf}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:#2dd4bf}
 *{box-sizing:border-box;margin:0}
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-body{background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:12px;display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start}
-aside,main{background:var(--card);border-radius:10px;padding:12px}
-main{overflow-x:auto;min-width:0}
-h1{font-size:28px;margin-bottom:10px}
+body{color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:12px;transition:background .3s,color .3s;
+background:linear-gradient(135deg,#a8d8cf 0%,#cfe8dd 35%,#f3e9d2 70%,#f6d9c8 100%);background-attachment:fixed;min-height:100vh}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) body{background:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%);background-attachment:fixed}}
+:root[data-theme=dark] body{background:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%);background-attachment:fixed}
+#backdrop{position:fixed;inset:0;z-index:-1;background:linear-gradient(135deg,#a8d8cf 0%,#cfe8dd 35%,#f3e9d2 70%,#f6d9c8 100%)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #backdrop{background:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)}}
+:root[data-theme=dark] #backdrop{background:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)}
+#app{display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start}
+.panel{padding:12px;border-radius:22px;position:relative}
+.panel::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 42%)}
+.mainpanel{overflow-x:auto;min-width:0}
+h1{font-size:28px;margin-bottom:10px;letter-spacing:.02em}
 h2{font-size:14px;margin:16px 0 8px}
 .row{display:flex;gap:6px}
-select,input,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0}
-select,input{flex:1;width:100%}
-button{cursor:pointer}
-:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+select,input{font:inherit;color:inherit;min-width:0;flex:1;width:100%;
+background:color-mix(in srgb,var(--card) 45%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
+border:1px solid color-mix(in srgb,#fff 40%,transparent);border-radius:999px;padding:6px 12px;
+box-shadow:inset 0 1px 1px rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.15),0 3px 10px rgba(20,50,45,.10);
+transition:border-color .15s,background .15s,box-shadow .15s,transform .1s}
+select:hover,input:hover{border-color:var(--acc)}
+button{cursor:pointer;font:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #staff{display:grid;gap:6px;margin-bottom:8px}
-.person{display:flex;align-items:center;gap:6px}
-.tag{background:hsl(var(--h) 65% 82%);color:#14201f;border:0;border-radius:5px;padding:5px 8px;font-weight:600;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.person{display:flex;align-items:center;gap:6px;animation:fadeUp .3s ease both}
+.tag{background:hsla(var(--h),70%,80%,.55);backdrop-filter:blur(10px) saturate(170%);-webkit-backdrop-filter:blur(10px) saturate(170%);
+border:1px solid rgba(255,255,255,.55);color:#14201f;border-radius:999px;padding:5px 12px;font-weight:600;cursor:grab;
+touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;position:relative;
+box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -1px 1px rgba(255,255,255,.2),0 3px 10px rgba(20,50,45,.14);
+transition:transform .15s,box-shadow .15s,filter .15s}
+.tag:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(20,50,45,.18);filter:brightness(1.04)}
 .person .tag{flex:1;text-align:left}
-.person .tag.sel{box-shadow:0 0 0 3px var(--acc)}
+.tag.sel{box-shadow:0 0 0 3px var(--acc),0 3px 8px rgba(20,50,45,.2)}
 #staff h3{font-size:13px;color:var(--mute);margin-top:6px;grid-column:1/-1}
 .tag.part{border:1.5px dashed #14201f}
 #kind{display:block;margin-bottom:6px}
 .n{color:var(--mute);font-size:12px;white-space:nowrap}
-.x{border:0;background:none;color:var(--mute);padding:2px 6px}
+.x{border:0;background:none;color:var(--mute);padding:2px 6px;box-shadow:none;backdrop-filter:none}
 .hint{color:var(--mute);font-size:12px;margin:10px 0}
 .week,#grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:770px}
 .week{text-align:center;color:var(--mute);padding-bottom:6px}
-#grid{border-top:1px solid var(--line);border-left:1px solid var(--line)}
-.day{min-height:200px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));grid-auto-rows:min-content;align-content:start;gap:3px}
-.day.we{background:var(--we)}
+#grid{border-top:1px solid color-mix(in srgb,#fff 35%,transparent);border-left:1px solid color-mix(in srgb,#fff 35%,transparent);border-radius:16px;overflow:hidden}
+.day{min-height:200px;border-right:1px solid color-mix(in srgb,#fff 35%,transparent);border-bottom:1px solid color-mix(in srgb,#fff 35%,transparent);
+padding:4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));grid-auto-rows:min-content;align-content:start;gap:3px;
+background:color-mix(in srgb,var(--card) 28%,transparent);transition:background .25s,box-shadow .15s;animation:fadeUp .35s ease both}
+.day.we{background:color-mix(in srgb,var(--card) 16%,transparent)}
+.day:hover{box-shadow:inset 0 0 0 2px var(--acc)}
 .day.over{box-shadow:inset 0 0 0 3px var(--acc)}
-.num{color:var(--mute);grid-column:1/-1;display:flex;justify-content:space-between}
+.day.today{box-shadow:inset 0 0 0 2px var(--acc)}
+.num{color:var(--mute);grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}
 .today .num{color:var(--acc);font-weight:700}
-.day .tag{display:flex;justify-content:space-between;align-items:center;gap:2px;font-size:12px;padding:2px 2px 2px 6px}
+.day .tag{display:flex;justify-content:space-between;align-items:center;gap:2px;font-size:12px;padding:2px 4px 2px 10px}
 .day .tag span{overflow:hidden;text-overflow:ellipsis}
 .day .x{color:#14201f;padding:0 4px}
 .ghost{position:fixed;pointer-events:none;z-index:9;transform:translate(-50%,-120%)}
-@media(max-width:700px){body{grid-template-columns:minmax(0,1fr);padding:8px}main{padding:6px}#staff{grid-template-columns:1fr 1fr}.day{min-height:200px;padding:2px}.day .tag{font-size:11px;padding:1px 0 1px 3px}h1{font-size:22px}}
-.day.rest{background:rgba(120,130,128,.18)}
+.day.rest{background:rgba(110,125,120,.22)}
 .day.rest .num{color:var(--mute)}
 .hol{color:#c0392b;font-size:11px;font-weight:700}
 .tag.streak{box-shadow:inset 0 0 0 2px #c0392b}
-.restbtn{border:1px solid var(--line);background:none;border-radius:4px;padding:0 5px;font-size:11px;color:var(--mute);cursor:pointer;opacity:0;transition:opacity .15s}
+.restbtn{border:1px solid color-mix(in srgb,#fff 40%,transparent);background:color-mix(in srgb,var(--card) 45%,transparent);
+border-radius:999px;padding:1px 8px;font-size:11px;color:var(--mute);cursor:pointer;opacity:0;transition:opacity .15s}
 .day:hover .restbtn,.restbtn:focus-visible{opacity:1}
-.day.rest .restbtn{opacity:1}
-.day.rest .hol{color:#c0392b;font-size:11px;font-weight:700}
-.tag.streak{box-shadow:inset 0 0 0 2px #c0392b}
-.restbtn{background:var(--mute);color:#fff;border-color:var(--mute)}
-.day.low .num span+span{color:#c0392b;font-weight:700}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .day.low .num span+span{color:#ff8a7e}}
-:root[data-theme=dark] .day.low .num span+span{color:#ff8a7e}
-#week{display:block;width:100%;margin-bottom:6px}
-.wide{width:100%;margin-bottom:6px}
-#min{flex:0 0 70px}
-summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
-
-/* UI polish */
-body{transition:background .3s,color .3s}
-aside,main{box-shadow:0 2px 14px rgba(20,40,38,.08);border-radius:14px}
-button,select,input{transition:border-color .15s,background .15s,box-shadow .15s,transform .1s}
-button:hover{border-color:var(--acc);color:var(--acc)}
-button:active{transform:scale(.97)}
-select:hover,input:hover{border-color:var(--acc)}
-:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.tag{transition:transform .15s,box-shadow .15s,filter .15s}
-.tag:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(20,40,38,.18);filter:brightness(1.04)}
-.tag.sel{box-shadow:0 0 0 3px var(--acc),0 3px 8px rgba(20,40,38,.2)}
-.day{transition:background .25s,box-shadow .15s}
-.day:hover{box-shadow:inset 0 0 0 2px var(--acc)}
-.day.today{box-shadow:inset 0 0 0 2px var(--acc)}
-.day.today .num{color:var(--acc);font-weight:700}
-@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-#grid .day{animation:fadeUp .35s ease both}
-.person{animation:fadeUp .3s ease both}
-h1{letter-spacing:.02em}
-#title{transition:opacity .2s}
-::-webkit-scrollbar{height:8px;width:8px}
-::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-
-/* Liquid glass */
-body{background:linear-gradient(135deg,#a8d8cf 0%,#cfe8dd 35%,#f3e9d2 70%,#f6d9c8 100%);background-attachment:fixed;min-height:100vh}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) body{background:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)}}
-:root[data-theme=dark] body{background:linear-gradient(135deg,#0b2422 0%,#123330 40%,#2a2438 75%,#33202a 100%)}
-aside,main{background:color-mix(in srgb,var(--card) 55%,transparent);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 8px 32px rgba(20,50,45,.16),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.12);border-radius:22px}
-button,select,input{background:color-mix(in srgb,var(--card) 45%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);border:1px solid color-mix(in srgb,#fff 40%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 8px rgba(20,50,45,.08);border-radius:12px}
-button:hover{background:color-mix(in srgb,var(--card) 65%,transparent)}
-.tag{background:hsla(var(--h),70%,80%,.55);backdrop-filter:blur(10px) saturate(170%);-webkit-backdrop-filter:blur(10px) saturate(170%);border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 2px 8px rgba(20,50,45,.12);border-radius:10px}
-.day{background:color-mix(in srgb,var(--card) 28%,transparent);border-color:color-mix(in srgb,#fff 35%,transparent)}
-.day.we{background:color-mix(in srgb,var(--card) 16%,transparent)}
-.day.rest{background:rgba(110,125,120,.22)}
-#grid{border-color:color-mix(in srgb,#fff 35%,transparent);border-radius:16px;overflow:hidden}
-.restbtn{background:color-mix(in srgb,var(--card) 45%,transparent);border-radius:8px}
-.day.rest .restbtn{background:rgba(90,105,100,.55);color:#fff}
+.day.rest .restbtn{opacity:1;background:rgba(90,105,100,.55);color:#fff}
 .day.other{opacity:.45}
 .day.other:hover{opacity:.75}
-
-/* Glisse-inspired refinement: lit rim, sheen, pill controls */
-aside,main{box-shadow:0 12px 40px rgba(20,50,45,.18),inset 0 1px 1px rgba(255,255,255,.75),inset 0 -1px 1px rgba(255,255,255,.18),inset 1px 0 1px rgba(255,255,255,.35),inset -1px 0 1px rgba(255,255,255,.25)}
-button{border-radius:999px;padding:6px 14px}
-select,input{border-radius:999px;padding:6px 12px}
-button,select,input{box-shadow:inset 0 1px 1px rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.15),0 3px 10px rgba(20,50,45,.10)}
-.tag{border-radius:999px;padding:5px 12px;box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -1px 1px rgba(255,255,255,.2),0 3px 10px rgba(20,50,45,.14)}
-.day .tag{padding:2px 4px 2px 10px}
-.restbtn{border-radius:999px;padding:1px 8px}
-aside,main,button,.tag{position:relative}
-aside::before,main::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 42%)}
+#week{display:block;width:100%;margin-bottom:6px}
+.wide{width:100%;margin-bottom:6px}
+summary{cursor:pointer;color:var(--mute);margin:10px 0 6px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+::-webkit-scrollbar{height:8px;width:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+@media(max-width:700px){body{padding:8px}#app{grid-template-columns:minmax(0,1fr)}.mainpanel{padding:6px}#staff{grid-template-columns:1fr 1fr}.day{min-height:200px;padding:2px}.day .tag{font-size:11px;padding:1px 0 1px 3px}h1{font-size:22px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
+<script type="importmap">
+{"imports":{
+"react":"https://esm.sh/react@19.3.1",
+"react/jsx-runtime":"https://esm.sh/react@19.3.1/jsx-runtime?external=react",
+"react-dom":"https://esm.sh/react-dom@19.3.1?external=react",
+"react-dom/client":"https://esm.sh/react-dom@19.3.1/client?external=react",
+"glisse":"https://esm.sh/glisse@1.0.4?external=react,react-dom",
+"htm":"https://esm.sh/htm@3.1.1"
+}}
+</script>
 </head>
 <body>
-<aside>
-  <div class="row"><select id="year" aria-label="年份"></select><select id="month" aria-label="月份"></select></div>
-  <div class="row" style="margin-top:6px"><button id="prevmonth" type="button" style="flex:1">上个月</button><button id="nextmonth" type="button" style="flex:1">下个月</button></div>
-  <h2>员工</h2>
-  <div id="staff"></div>
-  <select id="kind" aria-label="新员工类型"><option value="">全职</option><option value="1">兼职</option></select>
-  <div class="row"><input id="name" placeholder="输入姓名" maxlength="12" aria-label="新员工姓名"><button id="add">添加</button></div>
-  <p class="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。</p>
-  <div class="row"><button id="export">导出 Excel</button><button id="exportimg">导出图片</button><button id="clear">清空本月</button></div>
-  <h2>复制排班</h2>
-  <select id="week" aria-label="选择周"></select>
-  <button id="prev" class="wide">把上一周复制到这周</button>
-  <button id="fill" class="wide">用这周铺满本月后面几周</button>
-  <button id="undo" class="wide" hidden>撤销刚才的复制</button>
-  <p class="hint" id="copymsg" role="status"></p>
-  <details id="gh"><summary>GitHub 云端存档</summary>
-    <input id="owner" placeholder="GitHub 用户名" aria-label="GitHub 用户名" class="wide">
-    <input id="repo" placeholder="私有数据仓库名" aria-label="数据仓库名" class="wide">
-    <input id="token" type="password" placeholder="访问令牌 token" aria-label="访问令牌" class="wide" autocomplete="off">
-    <button id="link" class="wide">连接</button>
-    <button id="unlink" class="wide">断开并清除令牌</button>
-  </details>
-  <details><summary>已离职</summary><div id="gone"></div></details>
-  <p class="hint" id="cloud" role="status"></p>
-  <p class="hint" id="msg" role="status"></p>
-</aside>
-<main>
-  <h1 id="title"></h1>
-  <div class="week"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
-  <div id="grid"></div>
-</main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js">
-$('exportimg').onclick=()=>{
-  const y=+$('year').value,m=+$('month').value,pre=prefix();
-  const byId=new Map(data.staff.map(p=>[p.id,p]));
-  const lead=(new Date(y,m-1,1).getDay()+6)%7,len=new Date(y,m,0).getDate();
-  const rows=Math.ceil((lead+len)/7),cw=150,ch=110,head=90,weekH=34;
-  const cv=document.createElement('canvas');cv.width=cw*7;cv.height=head+weekH+rows*ch;
-  const g=cv.getContext('2d');
-  g.fillStyle='#ffffff';g.fillRect(0,0,cv.width,cv.height);
-  g.fillStyle='#17302d';g.font='bold 40px sans-serif';g.textAlign='center';
-  g.fillText(y+'年'+m+'月排班表',cv.width/2,55);
-  g.font='20px sans-serif';g.fillStyle='#667b77';
-  '一二三四五六日'.split('').forEach((w,i)=>g.fillText(w,cw*i+cw/2,head+24));
-  g.textAlign='left';
-  for(let i=0;i<rows*7;i++){
-    const d=i-lead+1,x=(i%7)*cw,yy=head+weekH+Math.floor(i/7)*ch;
-    g.strokeStyle='#c9d5d2';g.strokeRect(x,yy,cw,ch);
-    if(d<1||d>len)continue;
-    const date=pre+pad(d),isRest=!!(data.rest&&data.rest[date]);
-    if(isRest){g.fillStyle='rgba(120,130,128,.18)';g.fillRect(x,yy,cw,ch)}
-    g.fillStyle='#17302d';g.font='bold 20px sans-serif';g.fillText(d,x+8,yy+26);
-    const hol=holidayOf(date);
-    if(hol){g.fillStyle='#c0392b';g.font='16px sans-serif';g.fillText(hol,x+44,yy+26)}
-    if(isRest){g.fillStyle='#667b77';g.font='bold 18px sans-serif';g.textAlign='right';g.fillText('休',x+cw-8,yy+26);g.textAlign='left'}
-    const names=(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean);
-    g.font='17px sans-serif';
-    names.slice(0,3).forEach((p,j)=>{
-      g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
-      g.beginPath();g.roundRect(x+6,yy+36+j*24,cw-12,21,5);g.fill();
-      g.fillStyle='#14201f';g.fillText(p.name,x+12,yy+52+j*24);
-    });
-    if(names.length>3){g.fillStyle='#667b77';g.font='15px sans-serif';g.fillText('等'+names.length+'人',x+8,yy+36+3*24+16)}
-  }
-  const a=document.createElement('a');
-  a.download='排班表-'+pre.slice(0,-1)+'.png';a.href=cv.toDataURL('image/png');a.click();
-};
-</script>
-<script>
-const $=id=>document.getElementById(id);
-const KEY='paiban-v1';
-let data={staff:['张伟','王芳','李娜','刘强'].map((n,i)=>({id:i+1,name:n,h:i*83%360})),plan:{},next:5};
-try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.staff)data=s}catch(e){}
-const CFG='paiban-github',META='paiban-sync';
+<div id="backdrop" data-glisse-backdrop></div>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script type="module">
+import React, {useState,useRef,useEffect,useCallback} from 'react';
+import {createRoot} from 'react-dom/client';
+import {Glass,Button} from 'glisse';
+import htm from 'htm';
+const html=htm.bind(React.createElement);
+
+const KEY='paiban-v1',CFG='paiban-github',META='paiban-sync';
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-const cache=()=>write(KEY,data);
-const status=t=>$('cloud').textContent=t;
-let cfg=read(CFG),sha=null,ready=false,pending=false,writing=false,timer=null;
-const save=()=>{
-  cache();if(!ready)return;
-  pending=true;write(META,{sha,pending});status('等待保存…');
-  clearTimeout(timer);timer=setTimeout(push,2000);
-};
-let sel=null,drag=null,skip=false,armed=false;
-const now=new Date(),pad=n=>String(n).padStart(2,'0');
-for(let y=now.getFullYear()-3;y<=now.getFullYear()+5;y++)$('year').add(new Option(y+'年',y));
-for(let m=1;m<=12;m++)$('month').add(new Option(m+'月',m));
-$('year').value=now.getFullYear();$('month').value=now.getMonth()+1;
-const prefix=()=>$('year').value+'-'+pad($('month').value)+'-';
-function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
-function xBtn(label,fn){const b=el('button','x','×');b.setAttribute('aria-label',label);b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();fn()};return b}
-function tagFor(p,from){
-  const t=el(from?'div':'button','tag');t.style.setProperty('--h',p.h);
-  if(p.part)t.classList.add('part');
-  t.append(el('span','',p.name));
-  t.onpointerdown=e=>{if(e.button)return;drag={id:p.id,from,x:e.clientX,y:e.clientY,ghost:null,name:p.name,h:p.h}};
-  return t;
-}
-function assign(date,id){
-  const p=data.staff.find(s=>s.id===id);if(!p||(p.left&&date>p.left))return false;
-  const a=data.plan[date]||(data.plan[date]=[]);if(!a.includes(id))a.push(id);return true;
-}
-function unassign(date,id){data.plan[date]=(data.plan[date]||[]).filter(i=>i!==id)}
-
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const plus=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const HOLIDAYS={'01-01':'元旦','05-01':'劳动节','10-01':'国庆节',
 '2026-02-16':'除夕','2026-02-17':'春节','2026-04-05':'清明','2026-06-19':'端午','2026-09-25':'中秋',
 '2027-02-05':'除夕','2027-02-06':'春节','2027-04-05':'清明','2027-06-09':'端午','2027-09-15':'中秋',
 '2028-01-25':'除夕','2028-01-26':'春节','2028-04-04':'清明','2028-05-28':'端午','2028-10-03':'中秋'};
 const holidayOf=date=>HOLIDAYS[date]||HOLIDAYS[date.slice(5)]||'';
-function streakEnd(date,id){let n=0,d=new Date(date+'T00:00');while((data.plan[key(d)]||[]).includes(id)){n++;d.setDate(d.getDate()-1)}return n}
-function render(){
-  const y=+$('year').value,m=+$('month').value,pre=prefix();
-  $('title').textContent=y+'年'+m+'月';
-  const byId=new Map(data.staff.map(p=>[p.id,p]));
-  const makeRow=p=>{
-    const row=el('div','person'),t=tagFor(p);
-    if(sel===p.id)t.classList.add('sel');
-    t.onclick=()=>{if(skip)return;sel=sel===p.id?null:p.id;render()};
-    const n=Object.entries(data.plan).filter(([d,a])=>d.startsWith(pre)&&a.includes(p.id)).length;
-    row.append(t,el('span','n',n+'天'),xBtn('删除'+p.name,()=>{
-      const has=Object.values(data.plan).some(a=>a.includes(p.id));
-      if(!row.dataset.sure){row.dataset.sure=1;row.querySelector('.n').textContent=has?'再点离职':'再点删除';return}
-      if(has){p.left=key(new Date());for(const d in data.plan)if(d>p.left)unassign(d,p.id)}
-      else data.staff=data.staff.filter(s=>s.id!==p.id);
-      if(sel===p.id)sel=null;save();render();
-    }));
-    return row;
-  };
-  $('staff').replaceChildren(...[['全职',false],['兼职',true]].flatMap(([label,part])=>{
-    const list=data.staff.filter(p=>!p.left&&!!p.part===part);
-    return[el('h3','',label+'（'+list.length+'人）'),...list.map(makeRow)];
-  }));
-  $('gone').replaceChildren(...data.staff.filter(p=>p.left).map(p=>{
-    const row=el('div','person'),b=el('button','','恢复');
-    b.onclick=()=>{delete p.left;save();render()};
-    row.append(el('span','',p.name),el('span','n',p.left+' 离职'),b);return row;
-  }));
-  fillWeeks();
-  const lead=(new Date(y,m-1,1).getDay()+6)%7,len=new Date(y,m,0).getDate(),cells=[];
-  const today=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
-  for(let i=0;i<Math.ceil((lead+len)/7)*7;i++){
-    const d=i-lead+1,c=el('div','day'+(i%7>4?' we':''));
-    {
-      const dt=new Date(y,m-1,d),date=key(dt);c.dataset.date=date;
-      if(d<1||d>len)c.classList.add('other');
-      if(date===today)c.classList.add('today');
-      const num=el('div','num'),count=(data.plan[date]||[]).filter(id=>byId.has(id)).length;
-      const isRest=!!(data.rest&&data.rest[date]);
-      if(isRest)c.classList.add('rest');
-      const rb=el('button','restbtn',isRest?'休':'标休');rb.type='button';rb.title=isRest?'取消休息日':'标为休息日';
-      rb.onclick=e=>{e.stopPropagation();data.rest=data.rest||{};if(data.rest[date])delete data.rest[date];else data.rest[date]=true;save();render()};
-      const hol=holidayOf(date);
-      num.append(el('span','',dt.getDate()),el('span','hol',hol),el('span','',count?count+'人':''),rb);c.append(num);
-      for(const id of data.plan[date]||[]){
-        const p=byId.get(id);if(!p)continue;
-        const t=tagFor(p,date);
-        const st=streakEnd(date,id);
-        if(st>6){t.classList.add('streak');t.title=p.name+'已连上'+st+'天'}
-        t.append(xBtn('移除'+p.name,()=>{unassign(date,id);save();render()}));
-        c.append(t);
-      }
-      c.onclick=()=>{if(sel&&!skip){assign(date,sel);save();render()}};
-    }
-    c.style.animationDelay=(i*12)+'ms';
-    cells.push(c);
-  }
-  $('grid').replaceChildren(...cells);
-}
-const cellAt=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-date]');
-const unmark=()=>document.querySelectorAll('.over').forEach(c=>c.classList.remove('over'));
-addEventListener('pointermove',e=>{
-  if(!drag)return;
-  if(!drag.ghost){
-    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
-    drag.ghost=el('div','tag ghost',drag.name);drag.ghost.style.setProperty('--h',drag.h);
-    document.body.append(drag.ghost);
-  }
-  drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px';
-  unmark();cellAt(e)?.classList.add('over');
-  const main=document.querySelector('main'),box=main.getBoundingClientRect();
-  if(e.clientX>box.right-30)main.scrollLeft+=14;else if(e.clientX<box.left+30&&e.clientX>=box.left)main.scrollLeft-=14;
-  if(e.clientY>innerHeight-50)scrollBy(0,14);else if(e.clientY<50)scrollBy(0,-14);
-});
-function end(e){
-  if(!drag)return;
-  const d=drag;drag=null;unmark();
-  if(!d.ghost)return;
-  d.ghost.remove();
-  skip=true;setTimeout(()=>skip=false,0);
-  const c=e.type==='pointerup'&&cellAt(e);
-  if(c){if(assign(c.dataset.date,d.id)){if(d.from&&d.from!==c.dataset.date)unassign(d.from,d.id);save();render()}}
-}
-addEventListener('pointerup',end);addEventListener('pointercancel',end);
-function add(){const n=$('name').value.trim();if(!n)return;data.staff.push({id:data.next,name:n,part:!!$('kind').value,h:(data.next-1)*83%360});data.next++;$('name').value='';save();render()}
-$('add').onclick=add;
-$('name').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()};
-function disarm(){armed=false;$('clear').textContent='清空本月'}
-$('clear').onclick=()=>{
-  if(!armed){armed=true;$('clear').textContent='再点一次确认清空';return}
-  for(const d in data.plan)if(d.startsWith(prefix()))delete data.plan[d];
-  disarm();save();render();
-};
-$('year').onchange=$('month').onchange=()=>{disarm();render()};
-const shiftMonth=d=>{const t=new Date(+$('year').value,+$('month').value-1+d,1);$('year').value=t.getFullYear();$('month').value=t.getMonth()+1;disarm();render()};
-$('prevmonth').onclick=()=>shiftMonth(-1);
-$('nextmonth').onclick=()=>shiftMonth(1);
-const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
-const plus=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
-let weekMonth='',backup=null;
-function fillWeeks(){
-  const pre=prefix();if(weekMonth===pre)return;weekMonth=pre;
-  const y=+$('year').value,m=+$('month').value,first=new Date(y,m-1,1),end=new Date(y,m,0),opts=[],today=key(new Date());
-  for(let d=plus(first,-((first.getDay()+6)%7));d<=end;d=plus(d,7)){
-    const to=plus(d,6),o=new Option((d.getMonth()+1)+'/'+d.getDate()+' – '+(to.getMonth()+1)+'/'+to.getDate(),key(d));
-    o.selected=today>=key(d)&&today<=key(to);opts.push(o);
-  }
-  $('week').replaceChildren(...opts);
-}
-const monday=()=>{const [y,m,d]=$('week').value.split('-').map(Number);return new Date(y,m-1,d)};
-function copyWeek(src,targets){
-  const source=Array.from({length:7},(_,i)=>[...(data.plan[key(plus(src,i))]||[])]);
-  if(!source.some(a=>a.length))return $('copymsg').textContent='来源那一周还没有排班。';
-  if(!targets.length)return $('copymsg').textContent='这是本月最后一周，后面没有可铺的日期。';
-  backup={};
-  for(const [date,i] of targets){
-    backup[date]=[...(data.plan[date]||[])];data.plan[date]=[];
-    source[i].forEach(id=>assign(date,id));
-  }
-  $('copymsg').textContent='已覆盖 '+targets.length+' 天的排班。';$('undo').hidden=false;save();render();
-}
-$('prev').onclick=()=>{const w=monday();copyWeek(plus(w,-7),Array.from({length:7},(_,i)=>[key(plus(w,i)),i]))};
-$('fill').onclick=()=>{
-  const w=monday(),t=[];
-  for(let n=7;n<49;n++){const date=key(plus(w,n));if(date.startsWith(prefix()))t.push([date,n%7])}
-  copyWeek(w,t);
-};
-$('undo').onclick=()=>{Object.assign(data.plan,backup);backup=null;$('undo').hidden=true;$('copymsg').textContent='已撤销。';save();render()};
-render();
-
-function api(path,opt={}){
-  return fetch('https://api.github.com/repos/'+encodeURIComponent(cfg.owner)+'/'+encodeURIComponent(cfg.repo)+path,
-    {...opt,cache:'no-store',headers:{Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json'}});
-}
 const encode=t=>{let b='';new TextEncoder().encode(t).forEach(c=>b+=String.fromCharCode(c));return btoa(b)};
 const decode=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
-async function connect(){
-  ready=false;sha=null;
-  if(!cfg)return status('未连接 GitHub，数据只保存在本机');
-  status('正在读取云端数据…');document.body.inert=true;
-  try{
-    const res=await api('/contents/data.json');
-    if(res.ok){
-      const file=await res.json(),meta=read(META);
-      sha=file.sha;ready=true;
-      if(meta&&meta.pending&&meta.sha===sha)save();
-      else{data=JSON.parse(decode(file.content));cache();write(META,{sha,pending:false});backup=null;$('undo').hidden=true;render();status('已与 GitHub 同步')}
-    }else if(res.status===404&&(await api('')).ok){ready=true;save()}
-    else status('连接失败（'+res.status+'），请检查用户名、仓库名和令牌');
-  }catch(e){status('连不上 GitHub，数据暂存在本机')}
-  document.body.inert=false;
-}
-async function push(){
-  if(writing||!ready)return;writing=true;pending=false;
-  const sent=JSON.stringify(data);
-  try{
-    const res=await api('/contents/data.json',{method:'PUT',body:JSON.stringify({message:'更新排班',content:encode(sent),sha:sha||undefined})});
-    if(res.ok){
-      sha=(await res.json()).content.sha;
-      if(JSON.stringify(data)!==sent)pending=true;
-      write(META,{sha,pending});status(pending?'等待保存…':'已保存到 GitHub');
-      if(pending)timer=setTimeout(push,2000);
-    }else if(res.status===409||res.status===422){
-      writing=false;write(META,{sha,pending:false});await connect();
-      return status('别处刚改过排班，已载入最新版本，请重做刚才的修改');
-    }else{pending=true;status('保存失败（'+res.status+'），请检查令牌权限')}
-  }catch(e){pending=true;status('网络异常，改动暂存在本机')}
-  writing=false;
-}
-if(cfg){$('owner').value=cfg.owner;$('repo').value=cfg.repo;$('token').value=cfg.token}else $('gh').open=true;
-$('link').onclick=()=>{
-  const owner=$('owner').value.trim(),repo=$('repo').value.trim(),token=$('token').value.trim();
-  if(!owner||!repo||!token)return status('请把三项都填上');
-  if(!cfg||cfg.owner!==owner||cfg.repo!==repo)write(META,null);
-  cfg={owner,repo,token};write(CFG,cfg);connect();
-};
-$('unlink').onclick=()=>{
-  clearTimeout(timer);cfg=null;ready=false;
-  try{localStorage.removeItem(CFG)}catch(e){}
-  $('token').value='';status('已断开，数据只保存在本机');
-};
-addEventListener('online',()=>{if(pending)push()});
-addEventListener('beforeunload',e=>{if(pending||writing)e.preventDefault()});
-connect();
 
-function workbook(){
-  const y=+$('year').value,m=+$('month').value,pre=prefix(),week='日一二三四五六';
-  const len=new Date(y,m,0).getDate(),lead=(new Date(y,m-1,1).getDay()+6)%7;
-  const byId=new Map(data.staff.map(p=>[p.id,p.name+(p.part?'（兼）':'')]));
-  const names=d=>(data.plan[pre+pad(d)]||[]).map(i=>byId.get(i)).filter(Boolean);
-  const cal=[[y+'年'+m+'月排班表'],['周一','周二','周三','周四','周五','周六','周日']];
-  for(let i=0;i<Math.ceil((lead+len)/7)*7;i+=7){
-    const week7=Array.from({length:7},(_,k)=>{const d=i+k-lead+1;if(d<1||d>len)return[];const n=names(d);return[d+'日'+(n.length?'（'+n.length+'人）':''),...n]});
-    const rows=Math.max(1,...week7.map(c=>c.length));
-    for(let r=0;r<rows;r++)cal.push(week7.map(c=>c[r]||''));
-    cal.push([]);
-  }
-  const days=Array.from({length:len},(_,i)=>i+1);
-  const table=[['姓名','类型',...days.map(d=>d+'日('+week[new Date(y,m-1,d).getDay()]+')'),'合计']];
-  for(const p of data.staff.filter(p=>!p.left||Object.entries(data.plan).some(([d,a])=>d.startsWith(pre)&&a.includes(p.id))).sort((a,b)=>!!a.part-!!b.part)){
-    const marks=days.map(d=>(data.plan[pre+pad(d)]||[]).includes(p.id)?'班':'');
-    table.push([p.name,p.part?'兼职':'全职',...marks,marks.filter(Boolean).length]);
-  }
-  table.push(['当天人数','',...days.map(d=>names(d).length)]);
-  const wb=XLSX.utils.book_new(),a=XLSX.utils.aoa_to_sheet(cal),b=XLSX.utils.aoa_to_sheet(table);
-  a['!cols']=Array(7).fill({wch:16});
-  a['!merges']=[{s:{r:0,c:0},e:{r:0,c:6}}];
-  b['!cols']=[{wch:12},{wch:6},...days.map(()=>({wch:8})),{wch:6}];
-  XLSX.utils.book_append_sheet(wb,a,'月历');
-  XLSX.utils.book_append_sheet(wb,b,'员工统计');
-  return wb;
+function initialData(){
+  let data={staff:['张伟','王芳','李娜','刘强'].map((n,i)=>({id:i+1,name:n,h:i*83%360})),plan:{},next:5};
+  try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.staff)data=s}catch(e){}
+  return data;
 }
-$('export').onclick=async()=>{
-  $('msg').textContent='';
-  try{
-    const bytes=XLSX.write(workbook(),{type:'array',bookType:'xlsx'});
-    const link=el('a');link.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-    link.download='排班表-'+prefix().slice(0,-1)+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
-  }catch(e){$('msg').textContent='没有导出成功，请检查网络后刷新页面再试。'}
-};
+
+function App(){
+  const nowRef=useRef(new Date());
+  const now=nowRef.current;
+  const dataRef=useRef(null);
+  if(!dataRef.current)dataRef.current=initialData();
+  const data=dataRef.current;
+  const [,setVer]=useState(0);
+  const bump=useCallback(()=>setVer(v=>v+1),[]);
+  const [year,setYear]=useState(now.getFullYear());
+  const [month,setMonth]=useState(now.getMonth()+1);
+  const [sel,setSel]=useState(null);
+  const [armed,setArmed]=useState(false);
+  const [sureId,setSureId]=useState(null);
+  const [name,setName]=useState('');
+  const [kind,setKind]=useState('');
+  const [copymsg,setCopymsg]=useState('');
+  const [msg,setMsg]=useState('');
+  const [cloud,setCloud]=useState('');
+  const [undoVisible,setUndoVisible]=useState(false);
+  const cfgRef=useRef(read(CFG));
+  const [owner,setOwner]=useState(cfgRef.current?.owner||'');
+  const [repo,setRepo]=useState(cfgRef.current?.repo||'');
+  const [token,setToken]=useState(cfgRef.current?.token||'');
+  const [ghOpen,setGhOpen]=useState(!cfgRef.current);
+  const syncRef=useRef({sha:null,ready:false,pending:false,writing:false,timer:null});
+  const backupRef=useRef(null);
+  const dragRef=useRef(null);
+  const skipRef=useRef(false);
+  const mainRef=useRef(null);
+
+  const prefix=()=>year+'-'+pad(month)+'-';
+  const status=t=>setCloud(t);
+  const cache=()=>write(KEY,dataRef.current);
+
+  const assign=(date,id)=>{
+    const d=dataRef.current,p=d.staff.find(s=>s.id===id);
+    if(!p||(p.left&&date>p.left))return false;
+    const a=d.plan[date]||(d.plan[date]=[]);if(!a.includes(id))a.push(id);return true;
+  };
+  const unassign=(date,id)=>{const d=dataRef.current;d.plan[date]=(d.plan[date]||[]).filter(i=>i!==id)};
+  const streakEnd=(date,id)=>{let n=0,d=new Date(date+'T00:00');while((dataRef.current.plan[key(d)]||[]).includes(id)){n++;d.setDate(d.getDate()-1)}return n};
+
+  const pushRef=useRef(null);
+  const save=useCallback(()=>{
+    cache();const s=syncRef.current;if(!s.ready)return;
+    s.pending=true;write(META,{sha:s.sha,pending:true});status('等待保存…');
+    clearTimeout(s.timer);s.timer=setTimeout(()=>pushRef.current(),2000);
+  },[]);
+  const api=(path,opt={})=>{
+    const cfg=cfgRef.current;
+    return fetch('https://api.github.com/repos/'+encodeURIComponent(cfg.owner)+'/'+encodeURIComponent(cfg.repo)+path,
+      {...opt,cache:'no-store',headers:{Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json'}});
+  };
+  const connect=useCallback(async()=>{
+    const s=syncRef.current;s.ready=false;s.sha=null;
+    if(!cfgRef.current)return status('未连接 GitHub，数据只保存在本机');
+    status('正在读取云端数据…');document.body.inert=true;
+    try{
+      const res=await api('/contents/data.json');
+      if(res.ok){
+        const file=await res.json(),meta=read(META);
+        s.sha=file.sha;s.ready=true;
+        if(meta&&meta.pending&&meta.sha===s.sha)save();
+        else{dataRef.current=JSON.parse(decode(file.content));cache();write(META,{sha:s.sha,pending:false});backupRef.current=null;setUndoVisible(false);bump();status('已与 GitHub 同步')}
+      }else if(res.status===404&&(await api('')).ok){s.ready=true;save()}
+      else status('连接失败（'+res.status+'），请检查用户名、仓库名和令牌');
+    }catch(e){status('连不上 GitHub，数据暂存在本机')}
+    document.body.inert=false;
+  },[save,bump]);
+  const push=useCallback(async()=>{
+    const s=syncRef.current;
+    if(s.writing||!s.ready)return;s.writing=true;s.pending=false;
+    const sent=JSON.stringify(dataRef.current);
+    try{
+      const res=await api('/contents/data.json',{method:'PUT',body:JSON.stringify({message:'更新排班',content:encode(sent),sha:s.sha||undefined})});
+      if(res.ok){
+        s.sha=(await res.json()).content.sha;
+        if(JSON.stringify(dataRef.current)!==sent)s.pending=true;
+        write(META,{sha:s.sha,pending:s.pending});status(s.pending?'等待保存…':'已保存到 GitHub');
+        if(s.pending)s.timer=setTimeout(()=>pushRef.current(),2000);
+      }else if(res.status===409||res.status===422){
+        s.writing=false;write(META,{sha:s.sha,pending:false});await connect();
+        return status('别处刚改过排班，已载入最新版本，请重做刚才的修改');
+      }else{s.pending=true;status('保存失败（'+res.status+'），请检查令牌权限')}
+    }catch(e){s.pending=true;status('网络异常，改动暂存在本机')}
+    s.writing=false;
+  },[connect]);
+  pushRef.current=push;
+
+  useEffect(()=>{connect()},[connect]);
+  useEffect(()=>{
+    const onOnline=()=>{if(syncRef.current.pending)pushRef.current()};
+    const onUnload=e=>{if(syncRef.current.pending||syncRef.current.writing)e.preventDefault()};
+    addEventListener('online',onOnline);addEventListener('beforeunload',onUnload);
+    return()=>{removeEventListener('online',onOnline);removeEventListener('beforeunload',onUnload)};
+  },[]);
+
+  // drag and drop (pointer based, same as vanilla)
+  useEffect(()=>{
+    const cellAt=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-date]');
+    const unmark=()=>document.querySelectorAll('.over').forEach(c=>c.classList.remove('over'));
+    const move=e=>{
+      const drag=dragRef.current;if(!drag)return;
+      if(!drag.ghost){
+        if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
+        const g=document.createElement('div');g.className='tag ghost';g.textContent=drag.name;
+        g.style.setProperty('--h',drag.h);document.body.append(g);drag.ghost=g;
+      }
+      drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px';
+      unmark();cellAt(e)?.classList.add('over');
+      const main=mainRef.current;if(!main)return;
+      const box=main.getBoundingClientRect();
+      if(e.clientX>box.right-30)main.scrollLeft+=14;else if(e.clientX<box.left+30&&e.clientX>=box.left)main.scrollLeft-=14;
+      if(e.clientY>innerHeight-50)scrollBy(0,14);else if(e.clientY<50)scrollBy(0,-14);
+    };
+    const end=e=>{
+      const d=dragRef.current;if(!d)return;
+      dragRef.current=null;unmark();
+      if(!d.ghost)return;
+      d.ghost.remove();
+      skipRef.current=true;setTimeout(()=>skipRef.current=false,0);
+      const c=e.type==='pointerup'&&cellAt(e);
+      if(c){if(assign(c.dataset.date,d.id)){if(d.from&&d.from!==c.dataset.date)unassign(d.from,d.id);save();bump()}}
+    };
+    addEventListener('pointermove',move);
+    addEventListener('pointerup',end);addEventListener('pointercancel',end);
+    return()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end)};
+  },[save,bump]);
+
+  const disarm=()=>setArmed(false);
+  const shiftMonth=d=>{const t=new Date(year,month-1+d,1);setYear(t.getFullYear());setMonth(t.getMonth()+1);disarm()};
+  const add=()=>{
+    const n=name.trim();if(!n)return;
+    data.staff.push({id:data.next,name:n,part:!!kind,h:(data.next-1)*83%360});data.next++;
+    setName('');save();bump();
+  };
+  const clearMonth=()=>{
+    if(!armed){setArmed(true);return}
+    for(const d in data.plan)if(d.startsWith(prefix()))delete data.plan[d];
+    disarm();save();bump();
+  };
+
+  // week options for copy
+  const weekOpts=(()=>{
+    const first=new Date(year,month-1,1),end=new Date(year,month,0),opts=[],today=key(new Date());
+    for(let d=plus(first,-((first.getDay()+6)%7));d<=end;d=plus(d,7)){
+      const to=plus(d,6);
+      opts.push({value:key(d),label:(d.getMonth()+1)+'/'+d.getDate()+' – '+(to.getMonth()+1)+'/'+to.getDate(),
+        current:today>=key(d)&&today<=key(to)});
+    }
+    return opts;
+  })();
+  const [weekSel,setWeekSel]=useState(null);
+  const weekValue=(weekSel&&weekOpts.some(o=>o.value===weekSel))?weekSel:(weekOpts.find(o=>o.current)?.value||weekOpts[0]?.value);
+  useEffect(()=>{setWeekSel(null)},[year,month]);
+  const monday=()=>{const [y,m,d]=weekValue.split('-').map(Number);return new Date(y,m-1,d)};
+  const copyWeek=(src,targets)=>{
+    const source=Array.from({length:7},(_,i)=>[...(data.plan[key(plus(src,i))]||[])]);
+    if(!source.some(a=>a.length))return setCopymsg('来源那一周还没有排班。');
+    if(!targets.length)return setCopymsg('这是本月最后一周，后面没有可铺的日期。');
+    backupRef.current={};
+    for(const [date,i] of targets){
+      backupRef.current[date]=[...(data.plan[date]||[])];data.plan[date]=[];
+      source[i].forEach(id=>assign(date,id));
+    }
+    setCopymsg('已覆盖 '+targets.length+' 天的排班。');setUndoVisible(true);save();bump();
+  };
+  const copyPrev=()=>{const w=monday();copyWeek(plus(w,-7),Array.from({length:7},(_,i)=>[key(plus(w,i)),i]))};
+  const copyFill=()=>{
+    const w=monday(),t=[];
+    for(let n=7;n<49;n++){const date=key(plus(w,n));if(date.startsWith(prefix()))t.push([date,n%7])}
+    copyWeek(w,t);
+  };
+  const undo=()=>{Object.assign(data.plan,backupRef.current);backupRef.current=null;setUndoVisible(false);setCopymsg('已撤销。');save();bump()};
+
+  const link=()=>{
+    const o=owner.trim(),r=repo.trim(),t=token.trim();
+    if(!o||!r||!t)return status('请把三项都填上');
+    if(!cfgRef.current||cfgRef.current.owner!==o||cfgRef.current.repo!==r)write(META,null);
+    cfgRef.current={owner:o,repo:r,token:t};write(CFG,cfgRef.current);connect();
+  };
+  const unlink=()=>{
+    const s=syncRef.current;clearTimeout(s.timer);cfgRef.current=null;s.ready=false;
+    try{localStorage.removeItem(CFG)}catch(e){}
+    setToken('');status('已断开，数据只保存在本机');
+  };
+
+  const workbook=()=>{
+    const y=year,m=month,pre=prefix(),week='日一二三四五六';
+    const len=new Date(y,m,0).getDate(),lead=(new Date(y,m-1,1).getDay()+6)%7;
+    const byId=new Map(data.staff.map(p=>[p.id,p.name+(p.part?'（兼）':'')]));
+    const names=d=>(data.plan[pre+pad(d)]||[]).map(i=>byId.get(i)).filter(Boolean);
+    const cal=[[y+'年'+m+'月排班表'],['周一','周二','周三','周四','周五','周六','周日']];
+    for(let i=0;i<Math.ceil((lead+len)/7)*7;i+=7){
+      const week7=Array.from({length:7},(_,k)=>{const d=i+k-lead+1;if(d<1||d>len)return[];const n=names(d);return[d+'日'+(n.length?'（'+n.length+'人）':''),...n]});
+      const rows=Math.max(1,...week7.map(c=>c.length));
+      for(let r=0;r<rows;r++)cal.push(week7.map(c=>c[r]||''));
+      cal.push([]);
+    }
+    const days=Array.from({length:len},(_,i)=>i+1);
+    const table=[['姓名','类型',...days.map(d=>d+'日('+week[new Date(y,m-1,d).getDay()]+')'),'合计']];
+    for(const p of data.staff.filter(p=>!p.left||Object.entries(data.plan).some(([d,a])=>d.startsWith(pre)&&a.includes(p.id))).sort((a,b)=>!!a.part-!!b.part)){
+      const marks=days.map(d=>(data.plan[pre+pad(d)]||[]).includes(p.id)?'班':'');
+      table.push([p.name,p.part?'兼职':'全职',...marks,marks.filter(Boolean).length]);
+    }
+    table.push(['当天人数','',...days.map(d=>names(d).length)]);
+    const wb=XLSX.utils.book_new(),a=XLSX.utils.aoa_to_sheet(cal),b=XLSX.utils.aoa_to_sheet(table);
+    a['!cols']=Array(7).fill({wch:16});
+    a['!merges']=[{s:{r:0,c:0},e:{r:0,c:6}}];
+    b['!cols']=[{wch:12},{wch:6},...days.map(()=>({wch:8})),{wch:6}];
+    XLSX.utils.book_append_sheet(wb,a,'月历');
+    XLSX.utils.book_append_sheet(wb,b,'员工统计');
+    return wb;
+  };
+  const exportExcel=async()=>{
+    setMsg('');
+    try{
+      const bytes=XLSX.write(workbook(),{type:'array',bookType:'xlsx'});
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+      link.download='排班表-'+prefix().slice(0,-1)+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    }catch(e){setMsg('没有导出成功，请检查网络后刷新页面再试。')}
+  };
+  const exportImg=()=>{
+    const y=year,m=month,pre=prefix();
+    const byId=new Map(data.staff.map(p=>[p.id,p]));
+    const lead=(new Date(y,m-1,1).getDay()+6)%7,len=new Date(y,m,0).getDate();
+    const rows=Math.ceil((lead+len)/7),cw=150,ch=110,head=90,weekH=34;
+    const cv=document.createElement('canvas');cv.width=cw*7;cv.height=head+weekH+rows*ch;
+    const g=cv.getContext('2d');
+    g.fillStyle='#ffffff';g.fillRect(0,0,cv.width,cv.height);
+    g.fillStyle='#17302d';g.font='bold 40px sans-serif';g.textAlign='center';
+    g.fillText(y+'年'+m+'月排班表',cv.width/2,55);
+    g.font='20px sans-serif';g.fillStyle='#667b77';
+    '一二三四五六日'.split('').forEach((w,i)=>g.fillText(w,cw*i+cw/2,head+24));
+    g.textAlign='left';
+    for(let i=0;i<rows*7;i++){
+      const d=i-lead+1,x=(i%7)*cw,yy=head+weekH+Math.floor(i/7)*ch;
+      g.strokeStyle='#c9d5d2';g.strokeRect(x,yy,cw,ch);
+      if(d<1||d>len)continue;
+      const date=pre+pad(d),isRest=!!(data.rest&&data.rest[date]);
+      if(isRest){g.fillStyle='rgba(120,130,128,.18)';g.fillRect(x,yy,cw,ch)}
+      g.fillStyle='#17302d';g.font='bold 20px sans-serif';g.fillText(d,x+8,yy+26);
+      const hol=holidayOf(date);
+      if(hol){g.fillStyle='#c0392b';g.font='16px sans-serif';g.fillText(hol,x+44,yy+26)}
+      if(isRest){g.fillStyle='#667b77';g.font='bold 18px sans-serif';g.textAlign='right';g.fillText('休',x+cw-8,yy+26);g.textAlign='left'}
+      const names=(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean);
+      g.font='17px sans-serif';
+      names.slice(0,3).forEach((p,j)=>{
+        g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
+        g.beginPath();g.roundRect(x+6,yy+36+j*24,cw-12,21,5);g.fill();
+        g.fillStyle='#14201f';g.fillText(p.name,x+12,yy+52+j*24);
+      });
+      if(names.length>3){g.fillStyle='#667b77';g.font='15px sans-serif';g.fillText('等'+names.length+'人',x+8,yy+36+3*24+16)}
+    }
+    const a=document.createElement('a');
+    a.download='排班表-'+pre.slice(0,-1)+'.png';a.href=cv.toDataURL('image/png');a.click();
+  };
+
+  const byId=new Map(data.staff.map(p=>[p.id,p]));
+  const pre=prefix();
+  const startDrag=(p,from)=>e=>{
+    if(e.button)return;
+    dragRef.current={id:p.id,from,x:e.clientX,y:e.clientY,ghost:null,name:p.name,h:p.h};
+  };
+  const xBtn=(label,fn)=>html`<button className="x" aria-label=${label}
+    onPointerDown=${e=>e.stopPropagation()}
+    onClick=${e=>{e.stopPropagation();fn()}}>×</button>`;
+
+  const staffRow=p=>{
+    const n=Object.entries(data.plan).filter(([d,a])=>d.startsWith(pre)&&a.includes(p.id)).length;
+    const has=Object.values(data.plan).some(a=>a.includes(p.id));
+    const sure=sureId===p.id;
+    return html`<div className="person" key=${p.id}>
+      <button type="button" className=${'tag'+(p.part?' part':'')+(sel===p.id?' sel':'')}
+        style=${{'--h':p.h}} onPointerDown=${startDrag(p)}
+        onClick=${()=>{if(skipRef.current)return;setSel(sel===p.id?null:p.id)}}>
+        <span>${p.name}</span>
+      </button>
+      <span className="n">${sure?(has?'再点离职':'再点删除'):n+'天'}</span>
+      ${xBtn('删除'+p.name,()=>{
+        if(!sure){setSureId(p.id);return}
+        setSureId(null);
+        if(has){p.left=key(new Date());for(const d in data.plan)if(d>p.left)unassign(d,p.id)}
+        else data.staff=data.staff.filter(s=>s.id!==p.id);
+        if(sel===p.id)setSel(null);
+        save();bump();
+      })}
+    </div>`;
+  };
+
+  const lead=(new Date(year,month-1,1).getDay()+6)%7,len=new Date(year,month,0).getDate();
+  const today=key(new Date());
+  const cells=[];
+  for(let i=0;i<Math.ceil((lead+len)/7)*7;i++){
+    const d=i-lead+1,dt=new Date(year,month-1,d),date=key(dt);
+    const count=(data.plan[date]||[]).filter(id=>byId.has(id)).length;
+    const isRest=!!(data.rest&&data.rest[date]);
+    const cls='day'+(i%7>4?' we':'')+(d<1||d>len?' other':'')+(date===today?' today':'')+(isRest?' rest':'');
+    cells.push(html`<div className=${cls} key=${date} data-date=${date}
+      style=${{animationDelay:(i*12)+'ms'}}
+      onClick=${()=>{if(sel&&!skipRef.current){assign(date,sel);save();bump()}}}>
+      <div className="num">
+        <span>${dt.getDate()}</span>
+        <span className="hol">${holidayOf(date)}</span>
+        <span>${count?count+'人':''}</span>
+        <button type="button" className="restbtn" title=${isRest?'取消休息日':'标为休息日'}
+          onClick=${e=>{e.stopPropagation();data.rest=data.rest||{};if(data.rest[date])delete data.rest[date];else data.rest[date]=true;save();bump()}}>
+          ${isRest?'休':'标休'}
+        </button>
+      </div>
+      ${(data.plan[date]||[]).map(id=>{
+        const p=byId.get(id);if(!p)return null;
+        const st=streakEnd(date,id);
+        return html`<div className=${'tag'+(p.part?' part':'')+(st>6?' streak':'')} key=${id}
+          style=${{'--h':p.h}} title=${st>6?p.name+'已连上'+st+'天':undefined}
+          onPointerDown=${startDrag(p,date)}>
+          <span>${p.name}</span>
+          ${xBtn('移除'+p.name,()=>{unassign(date,id);save();bump()})}
+        </div>`;
+      })}
+    </div>`);
+  }
+
+  const years=[];for(let y=now.getFullYear()-3;y<=now.getFullYear()+5;y++)years.push(y);
+
+  return html`<div id="app">
+    <${Glass} variant="regular" className="panel" style=${{borderRadius:22}}>
+      <div className="row">
+        <select aria-label="年份" value=${year} onChange=${e=>{setYear(+e.target.value);disarm()}}>
+          ${years.map(y=>html`<option key=${y} value=${y}>${y}年</option>`)}
+        </select>
+        <select aria-label="月份" value=${month} onChange=${e=>{setMonth(+e.target.value);disarm()}}>
+          ${Array.from({length:12},(_,i)=>html`<option key=${i+1} value=${i+1}>${i+1}月</option>`)}
+        </select>
+      </div>
+      <div className="row" style=${{marginTop:6}}>
+        <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(-1)}>上个月</${Button}>
+        <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(1)}>下个月</${Button}>
+      </div>
+      <h2>员工</h2>
+      <div id="staff">
+        ${[['全职',false],['兼职',true]].flatMap(([label,part])=>{
+          const list=data.staff.filter(p=>!p.left&&!!p.part===part);
+          return [html`<h3 key=${label}>${label}（${list.length}人）</h3>`,...list.map(staffRow)];
+        })}
+      </div>
+      <select id="kind" aria-label="新员工类型" value=${kind} onChange=${e=>setKind(e.target.value)}>
+        <option value="">全职</option><option value="1">兼职</option>
+      </select>
+      <div className="row">
+        <input placeholder="输入姓名" maxLength=${12} aria-label="新员工姓名" value=${name}
+          onChange=${e=>setName(e.target.value)}
+          onKeyDown=${e=>{if(e.key==='Enter'&&!e.isComposing)add()}} />
+        <${Button} type="button" onClick=${add}>添加</${Button}>
+      </div>
+      <p className="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。</p>
+      <div className="row">
+        <${Button} type="button" onClick=${exportExcel}>导出 Excel</${Button}>
+        <${Button} type="button" onClick=${exportImg}>导出图片</${Button}>
+        <${Button} type="button" destructive=${armed} onClick=${clearMonth}>${armed?'再点一次确认清空':'清空本月'}</${Button}>
+      </div>
+      <h2>复制排班</h2>
+      <select id="week" aria-label="选择周" value=${weekValue} onChange=${e=>setWeekSel(e.target.value)}>
+        ${weekOpts.map(o=>html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
+      </select>
+      <${Button} type="button" className="wide" onClick=${copyPrev}>把上一周复制到这周</${Button}>
+      <${Button} type="button" className="wide" onClick=${copyFill}>用这周铺满本月后面几周</${Button}>
+      ${undoVisible&&html`<${Button} type="button" className="wide" onClick=${undo}>撤销刚才的复制</${Button}>`}
+      <p className="hint" role="status">${copymsg}</p>
+      <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
+        <summary>GitHub 云端存档</summary>
+        <input placeholder="GitHub 用户名" aria-label="GitHub 用户名" className="wide" value=${owner} onChange=${e=>setOwner(e.target.value)} />
+        <input placeholder="私有数据仓库名" aria-label="数据仓库名" className="wide" value=${repo} onChange=${e=>setRepo(e.target.value)} />
+        <input type="password" placeholder="访问令牌 token" aria-label="访问令牌" className="wide" autoComplete="off" value=${token} onChange=${e=>setToken(e.target.value)} />
+        <${Button} type="button" className="wide" onClick=${link}>连接</${Button}>
+        <${Button} type="button" className="wide" onClick=${unlink}>断开并清除令牌</${Button}>
+      </details>
+      <details>
+        <summary>已离职</summary>
+        <div>
+          ${data.staff.filter(p=>p.left).map(p=>html`<div className="person" key=${p.id}>
+            <span>${p.name}</span><span className="n">${p.left} 离职</span>
+            <${Button} type="button" size="sm" onClick=${()=>{delete p.left;save();bump()}}>恢复</${Button}>
+          </div>`)}
+        </div>
+      </details>
+      <p className="hint" role="status">${cloud}</p>
+      <p className="hint" role="status">${msg}</p>
+    </${Glass}>
+    <${Glass} variant="regular" className="panel mainpanel" style=${{borderRadius:22}} ref=${mainRef}>
+      <h1>${year}年${month}月</h1>
+      <div className="week">${'一二三四五六日'.split('').map(w=>html`<div key=${w}>${w}</div>`)}</div>
+      <div id="grid">${cells}</div>
+    </${Glass}>
+  </div>`;
+}
+
+createRoot(document.getElementById('root')).render(html`<${App} />`);
 </script>
 </body>
 </html>
