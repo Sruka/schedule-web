@@ -394,8 +394,10 @@ const roleNames=p=>ROLES.filter(r=>hasRole(p,r.id)).map(r=>r.label);
 // counts full-timers only. IT is a label only, with no daily requirement.
 // Search: deterministic simulated annealing over full-timers' rest days
 // (swap a rest day with a work day, so counts stay exact), minimizing
-// uncovered slots first, then part-timer use, long work streaks, and
-// badly-shaped rest blocks.
+// uncovered slots first, then daily headcount variance (no minimum per
+// day, but spread as evenly as possible — without this, rest clustered
+// on weekends and some days were left with only chief+main), then long
+// work streaks and badly-shaped rest blocks.
 function autoScheduleMonth(staff,year,month,restMap,planMap){
   const len=new Date(year,month,0).getDate();
   const dates=[],dows=[],storeRest=[],isWeekend=[],isHoliday=[];
@@ -425,10 +427,18 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
   // work[f][d] boolean; store-rest days always false.
   const chiefFull=full.map((p,f)=>hasRole(p,'chief')?f:-1).filter(f=>f>=0);
   const mainFull=full.map((p,f)=>hasRole(p,'main')?f:-1).filter(f=>f>=0);
+  const meanHead=coverDays.length?F*workTarget/coverDays.length:0;
   const evaluate=work=>{
     let cost=0;
     for(const d of coverDays){
       const chiefIds=[],mainIds=[];
+      let head=0;
+      for(let f=0;f<F;f++)if(work[f][d])head++;
+      // Even daily headcount: strong variance penalty (a single swap
+      // changes this by far less than the 10000 uncovered penalty, so
+      // coverage still wins), plus a heavy charge for an empty day.
+      cost+=(head-meanHead)*(head-meanHead)*20;
+      if(!head)cost+=20000; // empty non-休考 day: worse than uncovered
       for(const f of chiefFull)if(work[f][d])chiefIds.push(full[f].id);
       for(const f of mainFull)if(work[f][d])mainIds.push(full[f].id);
       if(!chiefIds.some(c=>mainIds.some(m=>m!==c)))cost+=10000;
@@ -541,8 +551,11 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
     }
     if(ids.length)assignments[dates[d]]=ids;
   }
+  const headCounts=coverDays.map(d=>(assignments[dates[d]]||[]).length+partOn[d].length);
   return{assignments,unmet,target,workTarget,statutoryRest,
     partKept,partRestWarn,
+    headMin:headCounts.length?Math.min(...headCounts):0,
+    headMax:headCounts.length?Math.max(...headCounts):0,
     shortfall:target-workTarget};
 }
 
@@ -1076,7 +1089,7 @@ function App(){
     for(const [date,ids] of Object.entries(res.assignments))
       for(const id of ids)assign(date,id);
     setUndoLabel('撤销一键排班');setUndoVisible(true);
-    let text='已按规则排班：全职每人 '+res.workTarget+' 天（本月法定工作日 '+res.target+' 天），休息尽量连休';
+    let text='已按规则排班：全职每人 '+res.workTarget+' 天（本月法定工作日 '+res.target+' 天），休息尽量连休，非休考日每天 '+res.headMin+'–'+res.headMax+' 人';
     text+='；兼职原有排班保持不变'+(res.partKept?'（'+res.partKept+' 人次）':'');
     text+='。';
     if(res.partRestWarn&&res.partRestWarn.length)
