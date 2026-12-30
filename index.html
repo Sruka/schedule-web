@@ -722,14 +722,16 @@ function App(){
     const y=year,m=month,pre=prefix();
     const byId=new Map(data.staff.map(p=>[p.id,p]));
     const lead=(new Date(y,m-1,1).getDay()+6)%7,len=new Date(y,m,0).getDate();
-    const rows=Math.ceil((lead+len)/7),cw=160,head=90,weekH=34;
+    const rows=Math.ceil((lead+len)/7),cw=200,head=90,weekH=34;
     const tagFont=16,lineH=19,pillPadY=3,pillGap=4,cellHead=34,cellBottom=8;
-    // Measure with a scratch canvas so every name can wrap inside its cell
-    // and each week row grows tall enough to show all of them in full.
+    // Two name tags per row inside each cell, like the on-screen calendar.
+    const tagW=(cw-12-pillGap)/2;
+    // Measure with a scratch canvas so every name can wrap inside its
+    // half-cell tag and each week row grows tall enough to show all in full.
     const mg=document.createElement('canvas').getContext('2d');
     mg.font=tagFont+'px sans-serif';
     const wrapName=name=>{
-      const maxW=cw-24,lines=[];let line='';
+      const maxW=tagW-12,lines=[];let line='';
       for(const ch of String(name)){
         if(line&&mg.measureText(line+ch).width>maxW){lines.push(line);line=ch}
         else line+=ch;
@@ -744,7 +746,11 @@ function App(){
       const date=pre+pad(d);
       const people=sortedIds(data.plan[date]||[]).map(id=>byId.get(id)).filter(Boolean)
         .map(p=>({p,lines:wrapName(p.name)}));
-      const contentH=cellHead+cellBottom+people.reduce((sum,t)=>sum+t.lines.length*lineH+pillPadY*2+pillGap,0);
+      // Pair tags two per row; each pair row is as tall as its taller tag.
+      let tagsH=0;
+      for(let k=0;k<people.length;k+=2)
+        tagsH+=Math.max(...people.slice(k,k+2).map(t=>t.lines.length*lineH+pillPadY*2))+pillGap;
+      const contentH=cellHead+cellBottom+tagsH;
       cells.push({d,date,people,height:Math.max(110,contentH)});
     }
     const rowHs=Array.from({length:rows},(_,r)=>
@@ -771,13 +777,17 @@ function App(){
       if(isRest){g.fillStyle='#667b77';g.font='bold 18px sans-serif';g.textAlign='right';g.fillText('休',x+cw-8,yy+26);g.textAlign='left'}
       g.font=tagFont+'px sans-serif';
       let ty=yy+cellHead;
-      for(const {p,lines} of people){
-        const pillH=lines.length*lineH+pillPadY*2;
-        g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
-        g.beginPath();g.roundRect(x+6,ty,cw-12,pillH,5);g.fill();
-        g.fillStyle='#14201f';
-        lines.forEach((line,j)=>g.fillText(line,x+12,ty+pillPadY+tagFont+j*lineH));
-        ty+=pillH+pillGap;
+      for(let k=0;k<people.length;k+=2){
+        const pair=people.slice(k,k+2);
+        const rowH=Math.max(...pair.map(t=>t.lines.length*lineH+pillPadY*2));
+        pair.forEach(({p,lines},col)=>{
+          const pillH=lines.length*lineH+pillPadY*2,tx=x+6+col*(tagW+pillGap);
+          g.fillStyle='hsl('+(p.h||0)+' 65% 82%)';
+          g.beginPath();g.roundRect(tx,ty,tagW,pillH,5);g.fill();
+          g.fillStyle='#14201f';
+          lines.forEach((line,j)=>g.fillText(line,tx+6,ty+pillPadY+tagFont+j*lineH));
+        });
+        ty+=rowH+pillGap;
       }
     }
     const a=document.createElement('a');
