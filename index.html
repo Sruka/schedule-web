@@ -665,9 +665,10 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
    }
    for(const days of byWeek.values())if(days.length>1)coverWeeks.push(days);}
   const personCost=(row,f)=>{
-    let cost=0,run=0,restRun=0,weekendWork=0;
+    let cost=0,run=0,restRun=0,weekendWork=0,hasPair=false;
     const flushRest=()=>{
       if(!restRun)return;
+      if(restRun>=2)hasPair=true;
       cost+=restRun===1?6:restRun===2?-20:restRun===3?12:12+(restRun-3)*25;
       restRun=0;
     };
@@ -675,14 +676,27 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
       if(row[d]){
         flushRest();run++;
         if(isWeekend[d]&&!isIT[f])weekendWork++;
-        if(run>6)cost+=80+(run-6)*40;
+        // Target: 连上不超六天 + 连休两天同时成立. A 6-day block is
+        // allowed (mild penalty, so <=5 is preferred when it does not
+        // break 连休 pairs / evenness / duty blocks); the 7th
+        // consecutive day is heavily penalized. Duty blocks （主考/值周
+        // 5 days) and IT weekends can still force longer runs; those
+        // days are unswappable, so the penalty then only trims edges.
+        if(run===6)cost+=60;
+        else if(run>=7)cost+=1200+(run-7)*800;
       }else{
         if(run>0&&run<3&&d<len-1)cost+=4;
+        // Reward resting right after a 4-5 day block (spacing rests
+        // evenly instead of saving them up into long work streaks).
+        if(run===5)cost-=15;else if(run===4)cost-=6;
         run=0;restRun++;
         if((isWeekend[d]||isHoliday[d])&&!(isIT[f]&&isWeekend[d]))cost-=3;
       }
     }
     flushRest();
+    if(run===5)cost-=15;else if(run===4)cost-=6;
+    // Everyone should get at least one 连休两天 block in the month.
+    if(!hasPair&&restNeed>0)cost+=600;
     return cost+weekendWork*weekendWork*0.6;
   };
   const headOf=(work,d)=>{let h=0;for(let f=0;f<F;f++)if(work[f][d])h++;return h};
@@ -763,6 +777,64 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
       }
       if(!bestMove)return work; // no weekday to swap with (shouldn't happen)
       work[f][bestMove.a]=true;work[f][bestMove.b]=false;
+    }
+    return work;
+  };
+  // Days worked as the 7th+ consecutive day (0 = everyone <=6).
+  const streakExcessOf=work=>{
+    let x=0;
+    for(let f=0;f<F;f++){let run=0;for(let d=0;d<len;d++){
+      if(work[f][d]){run++;if(run>=7)x++}else run=0;
+    }}
+    return x;
+  };
+  // Deterministic streak repair: while someone works 7+ days in a row,
+  // swap a non-forced work day inside the long block to rest and a
+  // rest day elsewhere to work (counts stay exact), choosing the swap
+  // with least coverage/headcount/rest-shape damage. Duty-forced days
+  // （主考/值周 blocks) and IT weekend work cannot be swapped out, so a
+  // block made only of forced days (e.g. 主考 block immediately
+  // followed by the same person's 值周 block) stays long — that is a
+  // rotation-alignment limit, not something rest placement can fix.
+  const streakRepair=work=>{
+    for(let iter=0;iter<200;iter++){
+      const baseExcess=streakExcessOf(work);
+      if(!baseExcess)return work;
+      let bestMove=null,bestScore=Infinity;
+      for(let f=0;f<F;f++){
+        // long-block work days that may become rest
+        const inLong=new Set();let runStart=-1,run=0;
+        for(let d=0;d<=len;d++){
+          if(d<len&&work[f][d]){if(!run)runStart=d;run++}
+          else{if(run>=7)for(let x=runStart;x<d;x++)inLong.add(x);run=0}
+        }
+        if(!inLong.size)continue;
+        for(const a of inLong){
+          if(forced[f].has(a)||storeRest[a])continue;
+          if(isIT[f]&&isWeekend[a]
+            &&weekendRestCount(work,f)>=itWeekendRestCap[f])continue;
+          for(const b of coverDays){
+            if(work[f][b]||inLong.has(b))continue; // rest -> work
+            const covBefore=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
+            const before=personCost(work[f],f);
+            work[f][a]=false;work[f][b]=true;
+            const covAfter=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
+            const ca=headOf(work,a),cb=headOf(work,b);
+            const varDelta=((ca-meanHead)**2+(cb-meanHead)**2
+              -(ca+1-meanHead)**2-(cb-1-meanHead)**2)*500;
+            const excessDelta=streakExcessOf(work)-baseExcess;
+            const score=(covBefore-covAfter)*30000+varDelta
+              +(personCost(work[f],f)-before);
+            work[f][a]=true;work[f][b]=false;
+            if(excessDelta<0&&covAfter>=covBefore&&score<bestScore){
+              bestScore=score;bestMove={f,a,b};
+            }
+          }
+        }
+      }
+      if(!bestMove)return work;
+      work[bestMove.f][bestMove.a]=false;
+      work[bestMove.f][bestMove.b]=true;
     }
     return work;
   };
@@ -891,10 +963,16 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
         (remaining[f]>=allowedLeft?must:cand).push(f);
       }
       const restRunOf=f=>{let r=0;for(let x=d-1;x>=0&&!work[f][x]&&!storeRest[x];x--)r++;return r};
+      const workRunOf=f=>{let r=0;for(let x=d-1;x>=0&&work[f][x];x--)r++;return r};
       const score=f=>{
         let sc=remaining[f]*10+((f+phase)%Math.max(F,1))*0.01;
         const rr=restRunOf(f);
         if(rr===1)sc+=6;else if(rr>=2)sc-=8;
+        // Prefer resting someone who has already worked 5-6 days in a
+        // row, so initial blocks stay <=6 (<=5 when possible).
+        const wr=workRunOf(f);
+        if(wr>=6)sc+=40;else if(wr===5)sc+=18;else if(wr===4)sc+=6;
+        else if(wr>0&&wr<3)sc-=4;
         if(isWeekend[d]||isHoliday[d])sc+=2;
         if(isIT[f]&&isWeekend[d])sc-=50; // only when cap forces it
         // avoid resting a scarce role holder if others can rest instead
@@ -923,7 +1001,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
         work[f][rd[0]]=true;remaining[f]++;
       }
     }
-    return balanceRepair(itRepair(work));
+    return balanceRepair(streakRepair(itRepair(work)));
   };
 
   let best=null,bestCost=Infinity;
@@ -952,15 +1030,25 @@ function autoScheduleMonth(staff,year,month,restMap,planMap,dutyPrefs){
         if(next<=cost||rand()<Math.exp(-(next-cost)/temp))cost=next;
         else{work[f][rd]=false;work[f][wd]=true}
       }
-      itRepair(work);balanceRepair(work);cost=evaluate(work);
+      itRepair(work);balanceRepair(work);streakRepair(work);balanceRepair(work);itRepair(work);cost=evaluate(work);
       const counts=coverDays.map(d=>headOf(work,d));
       const spread=counts.length?Math.max(...counts)-Math.min(...counts):0;
       const unmetN=coverDays.filter(d=>!coveredDay(work,d)).length;
-      const key=itExcess(work)*2e7+unmetN*1e7+Math.max(0,spread-1)*1e6+cost;
+      // Days worked as the 7th+ consecutive day: prefer restarts with
+      // none (max block <=6, with 连休两天) over rest-shape gains.
+      const streakExcess=streakExcessOf(work);
+      let noPair=0;
+      if(restNeed>0)for(let f=0;f<F;f++){
+        let rr=0,pair=false;
+        for(let d=0;d<len;d++){if(work[f][d])rr=0;else if(++rr>=2)pair=true}
+        if(!pair)noPair++;
+      }
+      const key=itExcess(work)*2e7+unmetN*1e7+Math.max(0,spread-1)*1e6
+        +(streakExcess+noPair*3)*1e5+cost;
       if(key<bestCost){bestCost=key;best=work.map(r=>[...r])}
     }
   }else{
-    best=balanceRepair(itRepair(initialWork(0)));bestCost=evaluate(best);
+    best=balanceRepair(streakRepair(itRepair(initialWork(0))));bestCost=evaluate(best);
   }
 
   const assignments={},unmet=[];
@@ -2061,7 +2149,7 @@ function App(){
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
       <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} onClick=${autoSchedule}>${copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人），主考官和值周同事各按五天轮换（接续历史排班，值周与主考官不同人，名牌上标「值」）、总监考按左侧顺序，右键日期可手动设置当天职务；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量连休、连上不超过 6 天；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
