@@ -398,7 +398,11 @@ const roleNames=p=>ROLES.filter(r=>hasRole(p,r.id)).map(r=>r.label);
 // must have at least one 总监考 and one 主考官 who are different people.
 // Part-timers are NOT touched: their existing assignments stay as-is and
 // are never added or removed. Part-timers have no roles, so coverage
-// counts full-timers only. IT is a label only, with no daily requirement.
+// counts full-timers only. IT full-timers never rest on weekends
+// (except 休考 days): their rest days fall on weekdays. That is a hard
+// constraint whenever the month allows it; if restNeed exceeds the
+// number of cover weekdays (e.g. many weekday 休考 days), an IT person
+// may rest the minimum possible weekend days and the result warns.
 // Search: deterministic simulated annealing over full-timers' rest days
 // (swap a rest day with a work day, so counts stay exact), minimizing
 // uncovered slots first, then daily headcount variance (no minimum per
@@ -435,6 +439,12 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
   const chiefFull=full.map((p,f)=>hasRole(p,'chief')?f:-1).filter(f=>f>=0);
   const mainFull=full.map((p,f)=>hasRole(p,'main')?f:-1).filter(f=>f>=0);
   const isChief=full.map(p=>hasRole(p,'chief')),isMain=full.map(p=>hasRole(p,'main'));
+  const isIT=full.map(p=>hasRole(p,'it'));
+  const coverWeekdays=coverDays.filter(d=>!isWeekend[d]).length;
+  // Max weekend rest days allowed per IT person: 0 when feasible.
+  const itWeekendRestCap=full.map((p,f)=>isIT[f]?Math.max(0,restNeed-coverWeekdays):Infinity);
+  const weekendRestCount=(work,f)=>{let c=0;for(const d of coverDays)if(isWeekend[d]&&!work[f][d])c++;return c};
+  const itExcess=work=>{let x=0;for(let f=0;f<F;f++)if(isIT[f])x+=Math.max(0,weekendRestCount(work,f)-itWeekendRestCap[f]);return x};
   const meanHead=coverDays.length?F*workTarget/coverDays.length:0;
   // Mon-Sun weeks (cover days only) for 主考官 continuity: within a week
   // the main-examiner duty should stay with one person as much as possible.
@@ -446,7 +456,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
      byWeek.get(ws).push(d);
    }
    for(const days of byWeek.values())if(days.length>1)coverWeeks.push(days);}
-  const personCost=row=>{
+  const personCost=(row,f)=>{
     let cost=0,run=0,restRun=0,weekendWork=0;
     const flushRest=()=>{
       if(!restRun)return;
@@ -456,12 +466,12 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
     for(let d=0;d<len;d++){
       if(row[d]){
         flushRest();run++;
-        if(isWeekend[d])weekendWork++;
+        if(isWeekend[d]&&!isIT[f])weekendWork++;
         if(run>6)cost+=80+(run-6)*40;
       }else{
         if(run>0&&run<3&&d<len-1)cost+=4;
         run=0;restRun++;
-        if(isWeekend[d]||isHoliday[d])cost-=3;
+        if((isWeekend[d]||isHoliday[d])&&!(isIT[f]&&isWeekend[d]))cost-=3;
       }
     }
     flushRest();
@@ -498,13 +508,15 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
         const covBefore=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
         for(let f=0;f<F;f++){
           if(work[f][a]||!work[f][b])continue; // resting a, working b
-          const before=personCost(work[f]);
+          // never move an IT person's rest onto a weekend beyond cap
+          if(isIT[f]&&weekendRestCount(work,f)+(isWeekend[b]?1:0)-(isWeekend[a]?1:0)>itWeekendRestCap[f])continue;
+          const before=personCost(work[f],f);
           work[f][a]=true;work[f][b]=false;
           const covAfter=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
           const ca=headOf(work,a),cb=headOf(work,b);
           const varDelta=((ca-meanHead)**2+(cb-meanHead)**2
             -(ca-1-meanHead)**2-(cb+1-meanHead)**2)*500;
-          const score=(covBefore-covAfter)*30000+varDelta+(personCost(work[f])-before);
+          const score=(covBefore-covAfter)*30000+varDelta+(personCost(work[f],f)-before);
           work[f][a]=false;work[f][b]=true;
           if(score<bestScore){bestScore=score;bestMove={f,a,b,loss:covBefore-covAfter}}
         }
@@ -512,6 +524,37 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
       if(!bestMove||bestMove.loss>0)return work; // coverage wins
       work[bestMove.f][bestMove.a]=true;
       work[bestMove.f][bestMove.b]=false;
+    }
+    return work;
+  };
+  // Deterministic IT repair: while an IT person rests more weekend
+  // days than allowed, swap one weekend rest day with a weekday work
+  // day (counts stay exact), choosing the swap with least coverage
+  // loss, then least headcount-variance and rest-shape damage.
+  const itRepair=work=>{
+    for(let iter=0;iter<400;iter++){
+      let f=-1;
+      for(let g=0;g<F;g++)if(isIT[g]&&weekendRestCount(work,g)>itWeekendRestCap[g]){f=g;break}
+      if(f<0)return work;
+      let bestMove=null,bestScore=Infinity;
+      for(const a of coverDays){
+        if(!isWeekend[a]||work[f][a])continue; // weekend rest -> work
+        for(const b of coverDays){
+          if(isWeekend[b]||!work[f][b])continue; // weekday work -> rest
+          const covBefore=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
+          const before=personCost(work[f],f);
+          work[f][a]=true;work[f][b]=false;
+          const covAfter=(coveredDay(work,a)?1:0)+(coveredDay(work,b)?1:0);
+          const ca=headOf(work,a),cb=headOf(work,b);
+          const varDelta=((ca-meanHead)**2+(cb-meanHead)**2
+            -(ca-1-meanHead)**2-(cb+1-meanHead)**2)*500;
+          const score=(covBefore-covAfter)*30000+varDelta+(personCost(work[f],f)-before);
+          work[f][a]=false;work[f][b]=true;
+          if(score<bestScore){bestScore=score;bestMove={a,b}}
+        }
+      }
+      if(!bestMove)return work; // no weekday to swap with (shouldn't happen)
+      work[f][bestMove.a]=true;work[f][bestMove.b]=false;
     }
     return work;
   };
@@ -534,7 +577,10 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
       if(!(chiefOn&&mainOn&&!(chiefOn===1&&mainOn===1&&bothOn===1)))cost+=30000;
       chiefOnArr[d]=chiefOn;mainOnArr[d]=mainOn;
     }
-    for(let f=0;f<F;f++)cost+=personCost(work[f]);
+    for(let f=0;f<F;f++){
+      cost+=personCost(work[f],f);
+      if(isIT[f])cost+=Math.max(0,weekendRestCount(work,f)-itWeekendRestCap[f])*50000;
+    }
     // Weekly 主考官 continuity: penalize cover days in a week that the
     // week's most-present main holder does not cover (someone else must
     // take the duty those days). A holder who is the day's only chief
@@ -565,6 +611,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
     const work=full.map((p,f)=>{
       const row=Array(len).fill(false);
       for(const d of coverDays)row[d]=((d+f*2+phase)%7)<5;
+      if(isIT[f])for(const d of coverDays)if(isWeekend[d])row[d]=true;
       // adjust rest count among cover days to exactly restNeed
       const restDays=()=>coverDays.filter(d=>!row[d]);
       let guard=0;
@@ -574,13 +621,14 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
         const rd=restDays();
         const score=d=>{
           const adj=(d>0&&!row[d-1]?1:0)+(d<len-1&&!row[d+1]?1:0);
-          return adj*10+(isWeekend[d]||isHoliday[d]?5:0)-d*0.01;
+          return adj*10+(isWeekend[d]||isHoliday[d]?5:0)-(isIT[f]&&isWeekend[d]?100:0)-d*0.01;
         };
         row[rd.sort((a,b)=>score(a)-score(b))[0]]=true;
       }
       guard=0;
       while(restDays().length<restNeed&&guard++<200){
-        const wd=coverDays.filter(d=>row[d]);
+        let wd=coverDays.filter(d=>row[d]);
+        if(isIT[f]){const wk=wd.filter(d=>!isWeekend[d]);if(wk.length)wd=wk}
         const score=d=>{
           const adj=(d>0&&!row[d-1]?1:0)+(d<len-1&&!row[d+1]?1:0);
           return -(adj===1?10:adj===2?-6:0)-(isWeekend[d]||isHoliday[d]?4:0)+d*0.01;
@@ -612,7 +660,14 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
       const must=[],cand=[];
       for(let f=0;f<F;f++){
         if(remaining[f]<=0)continue;
-        (remaining[f]>=daysLeft?must:cand).push(f);
+        if(isIT[f]&&isWeekend[d]&&weekendRestCount(work,f)>=itWeekendRestCap[f])continue;
+        // days left on which this person may still rest
+        let allowedLeft=daysLeft;
+        if(isIT[f]){
+          allowedLeft=coverDays.slice(idx).filter(x=>!isWeekend[x]).length
+            +Math.max(0,itWeekendRestCap[f]-weekendRestCount(work,f));
+        }
+        (remaining[f]>=allowedLeft?must:cand).push(f);
       }
       const restRunOf=f=>{let r=0;for(let x=d-1;x>=0&&!work[f][x]&&!storeRest[x];x--)r++;return r};
       const score=f=>{
@@ -620,6 +675,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
         const rr=restRunOf(f);
         if(rr===1)sc+=6;else if(rr>=2)sc-=8;
         if(isWeekend[d]||isHoliday[d])sc+=2;
+        if(isIT[f]&&isWeekend[d])sc-=50; // only when cap forces it
         // avoid resting a scarce role holder if others can rest instead
         if(hasRole(full[f],'chief')&&chiefFull.filter(g=>work[g][d]).length<=1)sc-=15;
         if(hasRole(full[f],'main')&&mainFull.filter(g=>work[g][d]).length<=1)sc-=15;
@@ -633,18 +689,20 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
     for(let f=0;f<F;f++){
       let guard=0;
       while(remaining[f]>0&&guard++<100){
-        const wd=coverDays.filter(d=>work[f][d]);
+        let wd=coverDays.filter(d=>work[f][d]);
+        if(isIT[f]){const wk=wd.filter(d=>!isWeekend[d]);if(wk.length)wd=wk}
         if(!wd.length)break;
         work[f][wd[wd.length-1]]=false;remaining[f]--;
       }
       guard=0;
       while(remaining[f]<0&&guard++<100){
-        const rd=coverDays.filter(d=>!work[f][d]);
+        const rd=coverDays.filter(d=>!work[f][d])
+          .sort((a,b)=>((isIT[f]&&isWeekend[b])?1:0)-((isIT[f]&&isWeekend[a])?1:0));
         if(!rd.length)break;
         work[f][rd[0]]=true;remaining[f]++;
       }
     }
-    return balanceRepair(work);
+    return balanceRepair(itRepair(work));
   };
 
   let best=null,bestCost=Infinity;
@@ -652,7 +710,7 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
     let seed=(year*372+month*31+active.reduce((a,p)=>a+p.id*7,0))>>>0;
     const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
     for(let restart=0;restart<(F>8?3:4);restart++){
-      const work=restart<2?initialBalanced(restart):balanceRepair(initialWork(restart*2));
+      const work=restart<2?initialBalanced(restart):balanceRepair(itRepair(initialWork(restart*2)));
       let cost=evaluate(work);
       const iters=F>8?16000:22000;
       for(let i=0;i<iters;i++){
@@ -663,21 +721,24 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
           if(work[f][d]){if(wd<0)wd=d}else if(rd<0)rd=d;
         }
         if(rd<0||wd<0)continue;
+        // IT weekend rule: swap must not push weekend rests over cap
+        if(isIT[f]&&isWeekend[wd]&&!isWeekend[rd]
+          &&weekendRestCount(work,f)>=itWeekendRestCap[f])continue;
         work[f][rd]=true;work[f][wd]=false;
         const next=evaluate(work);
         const temp=70*Math.pow(0.8/70,i/iters);
         if(next<=cost||rand()<Math.exp(-(next-cost)/temp))cost=next;
         else{work[f][rd]=false;work[f][wd]=true}
       }
-      balanceRepair(work);cost=evaluate(work);
+      itRepair(work);balanceRepair(work);cost=evaluate(work);
       const counts=coverDays.map(d=>headOf(work,d));
       const spread=counts.length?Math.max(...counts)-Math.min(...counts):0;
       const unmetN=coverDays.filter(d=>!coveredDay(work,d)).length;
-      const key=unmetN*1e7+Math.max(0,spread-1)*1e6+cost;
+      const key=itExcess(work)*2e7+unmetN*1e7+Math.max(0,spread-1)*1e6+cost;
       if(key<bestCost){bestCost=key;best=work.map(r=>[...r])}
     }
   }else{
-    best=balanceRepair(initialWork(0));bestCost=evaluate(best);
+    best=balanceRepair(itRepair(initialWork(0)));bestCost=evaluate(best);
   }
 
   const assignments={},unmet=[];
@@ -696,8 +757,13 @@ function autoScheduleMonth(staff,year,month,restMap,planMap){
     if(ids.length)assignments[dates[d]]=ids;
   }
   const headCounts=coverDays.map(d=>(assignments[dates[d]]||[]).length+partOn[d].length);
+  const itWeekendRest=[];
+  for(let f=0;f<F;f++)if(isIT[f]){
+    const ds=coverDays.filter(d=>isWeekend[d]&&!best[f][d]).map(d=>dates[d]);
+    if(ds.length)itWeekendRest.push({name:full[f].name,dates:ds});
+  }
   return{assignments,unmet,target,workTarget,statutoryRest,
-    partKept,partRestWarn,
+    partKept,partRestWarn,itWeekendRest,
     headMin:headCounts.length?Math.min(...headCounts):0,
     headMax:headCounts.length?Math.max(...headCounts):0,
     shortfall:target-workTarget};
@@ -1242,6 +1308,10 @@ function App(){
     if(res.partRestWarn&&res.partRestWarn.length)
       text+='注意：'+res.partRestWarn.map(d=>d.slice(5)).join('、')+' 是休考日但有兼职排班，已按原样保留，请确认。';
     if(res.shortfall>0)text+='注意：休考日太多，全职最多只能排 '+res.workTarget+' 天，差法定 '+res.shortfall+' 天。';
+    if(res.itWeekendRest&&res.itWeekendRest.length)
+      text+='注意：IT 本应周末上班，但本月休息天数超过工作日可休天数，'
+        +res.itWeekendRest.map(x=>x.name+' 在 '+x.dates.map(d=>d.slice(5)).join('、')).join('；')
+        +' 周末休息了（已尽量排满周末）。';
     if(res.unmet.length){
       const shown=res.unmet.slice(0,6).map(u=>u.date.slice(5)+' '+u.reason).join('；');
       text+='有 '+res.unmet.length+' 天没满足总监考/主考官：'+shown+(res.unmet.length>6?' 等':'')+'。请检查角色设置。';
@@ -1504,7 +1574,7 @@ function App(){
       <p className="hint" role="status">${copymsg}</p>
       <h2>规则排班</h2>
       <${Button} type="button" className=${'wide copybtn'+(copyArmed==='auto'?' armed':'')} onClick=${autoSchedule}>${copyArmed==='auto'?'再点一次确认排班（覆盖本月）':'一键按规则排班'}</${Button}>
-      <p className="hint">每天至少一名总监考和一名主考官（不同人），一周的主考官尽量同一人；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
+      <p className="hint">每天至少一名总监考和一名主考官（不同人），一周的主考官尽量同一人；IT 周末不休息（休息排在工作日）；全职按本月法定工作日轮休、尽量连休；兼职排班不受影响、原样保留；兼职无角色。先右键名字给全职设置角色。</p>
       <p className="hint" role="status">${automsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
         <summary>GitHub 云端存档</summary>
