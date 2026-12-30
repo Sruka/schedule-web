@@ -115,6 +115,26 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 .day:hover{box-shadow:inset 0 0 0 2px var(--acc),inset 0 1px 0 rgba(255,255,255,.45)}
 .day.today{box-shadow:inset 0 0 0 2px var(--acc)}
 .week{padding:8px 6px 2px}
+
+/* Year-month title picker */
+.ymwrap{position:relative;display:inline-block;margin-bottom:10px}
+.ymwrap h1{margin-bottom:0}
+.titlebtn{font:inherit;color:inherit;background:none;border:0;padding:2px 10px;margin-left:-10px;border-radius:12px;cursor:pointer;letter-spacing:inherit;transition:background .15s}
+.titlebtn:hover{background:color-mix(in srgb,var(--card) 45%,transparent)}
+.titlebtn .caret{font-size:.45em;vertical-align:middle;margin-left:6px;opacity:0;transition:opacity .15s;color:var(--mute)}
+.titlebtn:hover .caret,.titlebtn:focus-visible .caret,.titlebtn[aria-expanded="true"] .caret{opacity:1}
+.ympop{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:min(284px,calc(100vw - 56px));padding:14px;border-radius:20px;background:color-mix(in srgb,var(--card) 72%,transparent);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:0 16px 44px rgba(20,50,45,.25),inset 0 1px 0 rgba(255,255,255,.6);animation:fadeUp .22s ease both}
+.ymhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.ymhead b{font-size:17px}
+.ymstep{width:34px;height:34px;border-radius:999px;border:1px solid color-mix(in srgb,#fff 40%,transparent);background:color-mix(in srgb,var(--card) 45%,transparent);color:inherit;font-size:18px;line-height:1;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.55)}
+.ymstep:hover{color:var(--acc);border-color:var(--acc)}
+.ymgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.ymmonth{padding:8px 0;border-radius:999px;border:1px solid transparent;background:color-mix(in srgb,var(--card) 40%,transparent);color:inherit;font:inherit;font-size:14px;cursor:pointer;transition:background .15s,color .15s}
+.ymmonth:hover{border-color:var(--acc);color:var(--acc)}
+.ymmonth.on{background:var(--acc);color:#fff;font-weight:700}
+.ymmonth.today{box-shadow:inset 0 0 0 1.5px var(--acc)}
+.ymtoday{display:block;width:100%;margin-top:10px;padding:7px 0;border-radius:999px;border:0;background:none;color:var(--acc);font:inherit;font-size:13px;cursor:pointer}
+.ymtoday:hover{text-decoration:underline}
 </style>
 <script type="importmap">
 {"imports":{
@@ -224,6 +244,9 @@ function App(){
   const [repo,setRepo]=useState(cfgRef.current?.repo||'');
   const [token,setToken]=useState(cfgRef.current?.token||'');
   const [ghOpen,setGhOpen]=useState(false);
+  const [ymOpen,setYmOpen]=useState(false);
+  const [pickYear,setPickYear]=useState(now.getFullYear());
+  const ymRef=useRef(null);
   const [theme,setTheme]=useState(()=>read(THEME_KEY)||THEMES[0]);
   const pickTheme=t=>{setTheme(t);applyTheme(t)};
   const syncRef=useRef({sha:null,ready:false,pending:false,writing:false,timer:null});
@@ -333,6 +356,15 @@ function App(){
 
   const disarm=()=>setArmed(false);
   const shiftMonth=d=>{const t=new Date(year,month-1+d,1);setYear(t.getFullYear());setMonth(t.getMonth()+1);disarm()};
+  useEffect(()=>{
+    if(!ymOpen)return;
+    const onDown=e=>{if(ymRef.current&&!ymRef.current.contains(e.target))setYmOpen(false)};
+    const onKey=e=>{if(e.key==='Escape')setYmOpen(false)};
+    document.addEventListener('pointerdown',onDown);
+    document.addEventListener('keydown',onKey);
+    return ()=>{document.removeEventListener('pointerdown',onDown);document.removeEventListener('keydown',onKey)};
+  },[ymOpen]);
+  const pickMonth=m=>{setYear(pickYear);setMonth(m);disarm();setYmOpen(false)};
   const add=()=>{
     const n=name.trim();if(!n)return;
     data.staff.push({id:data.next,name:n,part:!!kind,h:(data.next-1)*83%360});data.next++;
@@ -526,19 +558,9 @@ function App(){
     </div>`);
   }
 
-  const years=[];for(let y=now.getFullYear()-3;y<=now.getFullYear()+5;y++)years.push(y);
-
   return html`<div id="app">
     <${Glass} variant="regular" className="panel" style=${{borderRadius:22}}>
       <div className="row">
-        <select aria-label="年份" value=${year} onChange=${e=>{setYear(+e.target.value);disarm()}}>
-          ${years.map(y=>html`<option key=${y} value=${y}>${y}年</option>`)}
-        </select>
-        <select aria-label="月份" value=${month} onChange=${e=>{setMonth(+e.target.value);disarm()}}>
-          ${Array.from({length:12},(_,i)=>html`<option key=${i+1} value=${i+1}>${i+1}月</option>`)}
-        </select>
-      </div>
-      <div className="row" style=${{marginTop:6}}>
         <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(-1)}>上个月</${Button}>
         <${Button} type="button" style=${{flex:1}} onClick=${()=>shiftMonth(1)}>下个月</${Button}>
       </div>
@@ -603,7 +625,23 @@ function App(){
       </div>
     </${Glass}>
     <${Glass} variant="regular" className="panel mainpanel" style=${{borderRadius:22}} ref=${mainRef}>
-      <h1>${year}年${month}月</h1>
+      <div className="ymwrap" ref=${ymRef}>
+        <h1><button type="button" className="titlebtn" aria-haspopup="dialog" aria-expanded=${ymOpen}
+          title="选择年月" onClick=${()=>{setPickYear(year);setYmOpen(o=>!o)}}>${year}年${month}月<span className="caret">▾</span></button></h1>
+        ${ymOpen&&html`<div className="ympop" role="dialog" aria-label="选择年月">
+          <div className="ymhead">
+            <button type="button" className="ymstep" aria-label="上一年" onClick=${()=>setPickYear(y=>y-1)}>‹</button>
+            <b>${pickYear}年</b>
+            <button type="button" className="ymstep" aria-label="下一年" onClick=${()=>setPickYear(y=>y+1)}>›</button>
+          </div>
+          <div className="ymgrid">
+            ${Array.from({length:12},(_,i)=>i+1).map(m=>html`<button type="button" key=${m}
+              className=${'ymmonth'+(pickYear===year&&m===month?' on':'')+(pickYear===now.getFullYear()&&m===now.getMonth()+1?' today':'')}
+              onClick=${()=>pickMonth(m)}>${m}月</button>`)}
+          </div>
+          <button type="button" className="ymtoday" onClick=${()=>{setYear(now.getFullYear());setMonth(now.getMonth()+1);disarm();setYmOpen(false)}}>回到本月</button>
+        </div>`}
+      </div>
       <div className="calwrap">
         <div className="week">${'一二三四五六日'.split('').map(w=>html`<div key=${w}>${w}</div>`)}</div>
         <div id="grid">${cells}</div>
