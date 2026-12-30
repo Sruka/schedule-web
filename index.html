@@ -160,6 +160,20 @@ box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08);mi
 @media(max-width:700px){.panel button.titlebtn{font-size:22px}}
 
 .panel button.swatch,.panel input.swatch{width:30px;height:30px;min-height:0;min-width:0;flex:0 0 30px;aspect-ratio:1;border-radius:50%;padding:0}
+/* title aligns with calwrap left edge */
+.panel button.titlebtn{margin-left:0;padding-left:0}
+/* sticky sidebar + weekday header + title */
+@media(min-width:701px){
+  #app>.panel:first-child{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain}
+}
+@media(min-width:1101px){
+  .mainpanel{overflow:visible}
+  .calwrap{overflow:visible}
+  .calwrap .week{position:sticky;top:12px;z-index:5;border-radius:16px 16px 0 0;
+    background:color-mix(in srgb,var(--card) 78%,transparent);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%)}
+  .ymwrap{position:sticky;top:12px;z-index:6}
+}
+.panel button.copybtn.armed{border-color:var(--acc)!important;color:var(--acc)!important}
 </style>
 <script type="importmap">
 {"imports":{
@@ -257,6 +271,7 @@ function App(){
   const [month,setMonth]=useState(now.getMonth()+1);
   const [sel,setSel]=useState(null);
   const [armed,setArmed]=useState(false);
+  const [copyArmed,setCopyArmed]=useState(null);
   const [sureId,setSureId]=useState(null);
   const [name,setName]=useState('');
   const [kind,setKind]=useState('');
@@ -379,7 +394,7 @@ function App(){
     return()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end)};
   },[save,bump]);
 
-  const disarm=()=>setArmed(false);
+  const disarm=()=>{setArmed(false);setCopyArmed(null)};
   const shiftMonth=d=>{const t=new Date(year,month-1+d,1);setYear(t.getFullYear());setMonth(t.getMonth()+1);disarm()};
   useEffect(()=>{
     if(!ymOpen)return;
@@ -396,7 +411,7 @@ function App(){
     setName('');save();bump();
   };
   const clearMonth=()=>{
-    if(!armed){setArmed(true);return}
+    if(!armed){setArmed(true);setCopyArmed(null);return}
     for(const d in data.plan)if(d.startsWith(prefix()))delete data.plan[d];
     disarm();save();bump();
   };
@@ -426,12 +441,26 @@ function App(){
     }
     setCopymsg('已覆盖 '+targets.length+' 天的排班。');setUndoVisible(true);save();bump();
   };
-  const copyPrev=()=>{const w=monday();copyWeek(plus(w,-7),Array.from({length:7},(_,i)=>[key(plus(w,i)),i]))};
-  const copyFill=()=>{
+  const doCopyPrev=()=>{const w=monday();copyWeek(plus(w,-7),Array.from({length:7},(_,i)=>[key(plus(w,i)),i]))};
+  const doCopyFill=()=>{
     const w=monday(),t=[];
     for(let n=7;n<49;n++){const date=key(plus(w,n));if(date.startsWith(prefix()))t.push([date,n%7])}
     copyWeek(w,t);
   };
+  const copyPrev=()=>{
+    if(copyArmed!=='prev'){setCopyArmed('prev');setArmed(false);return}
+    setCopyArmed(null);doCopyPrev();
+  };
+  const copyFill=()=>{
+    if(copyArmed!=='fill'){setCopyArmed('fill');setArmed(false);return}
+    setCopyArmed(null);doCopyFill();
+  };
+  useEffect(()=>{
+    if(!copyArmed&&!armed)return;
+    const onDown=e=>{if(!e.target.closest('.copybtn')&&!e.target.closest('.danger'))disarm()};
+    document.addEventListener('pointerdown',onDown);
+    return ()=>document.removeEventListener('pointerdown',onDown);
+  },[copyArmed,armed]);
   const undo=()=>{Object.assign(data.plan,backupRef.current);backupRef.current=null;setUndoVisible(false);setCopymsg('已撤销。');save();bump()};
 
   const link=()=>{
@@ -609,14 +638,14 @@ function App(){
       <div className="row btnrow">
         <${Button} type="button" onClick=${exportExcel}>导出 Excel</${Button}>
         <${Button} type="button" onClick=${exportImg}>导出图片</${Button}>
-        <${Button} type="button" destructive=${armed} style=${armed?{flex:'1 1 100%',order:-1}:undefined} onClick=${clearMonth}>${armed?'再点一次确认清空':'清空本月'}</${Button}>
+        <${Button} type="button" className="danger" destructive=${armed} style=${armed?{flex:'1 1 100%',order:-1}:undefined} onClick=${clearMonth}>${armed?'再点一次确认清空':'清空本月'}</${Button}>
       </div>
       <h2>复制排班</h2>
-      <select id="week" aria-label="选择周" value=${weekValue} onChange=${e=>setWeekSel(e.target.value)}>
+      <select id="week" aria-label="选择周" value=${weekValue} onChange=${e=>{setWeekSel(e.target.value);disarm()}}>
         ${weekOpts.map(o=>html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
       </select>
-      <${Button} type="button" className="wide" onClick=${copyPrev}>把上一周复制到这周</${Button}>
-      <${Button} type="button" className="wide" onClick=${copyFill}>用这周铺满本月后面几周</${Button}>
+      <${Button} type="button" className=${'wide copybtn'+(copyArmed==='prev'?' armed':'')} onClick=${copyPrev}>${copyArmed==='prev'?'再点一次确认复制':'把上一周复制到这周'}</${Button}>
+      <${Button} type="button" className=${'wide copybtn'+(copyArmed==='fill'?' armed':'')} onClick=${copyFill}>${copyArmed==='fill'?'再点一次确认复制':'用这周铺满本月后面几周'}</${Button}>
       ${undoVisible&&html`<${Button} type="button" className="wide" onClick=${undo}>撤销刚才的复制</${Button}>`}
       <p className="hint" role="status">${copymsg}</p>
       <details open=${ghOpen} onToggle=${e=>setGhOpen(e.target.open)}>
