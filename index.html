@@ -848,7 +848,6 @@ function App(){
           onKeyDown=${e=>{if(e.key==='Enter'&&!e.isComposing)add()}} />
         <${Button} type="button" onClick=${add}>添加</${Button}>
       </div>
-      <p className="hint">把名字拖到日期上排班；也可以先点名字，再连续点日期。日历里的名牌可拖到别的日期。左侧名单里拖动可调整员工顺序，日历和导出会自动按这个顺序排。</p>
       <div className="row btnrow">
         <${Button} type="button" onClick=${exportExcel}>导出 Excel</${Button}>
         <${Button} type="button" onClick=${exportImg}>导出图片</${Button}>
